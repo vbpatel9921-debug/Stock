@@ -21,13 +21,14 @@ export const MODULE_LABELS: Record<string, BiText> = {
   hot_press: { hi: 'हाइड्रोलिक हॉट प्रेस', en: 'Hydraulic Hot Press' },
   qr_traceability: { hi: 'QR व बंडल ट्रेसेबिलिटी', en: 'QR & Bundle Traceability' },
   sorting_qc: { hi: '5-ग्रेड सॉर्टिंग व QC', en: '5-Grade Sorting & QC' },
-  warehouse: { hi: 'तैयार माल गोदाम', en: 'Finished Goods Godown' },
+  warehouse: { hi: 'लाइव स्टॉक (गोदाम)', en: 'Live Stock (Godown)' },
   party_sales: { hi: 'पार्टी व डीलर डायरेक्टरी', en: 'Party & Dealer Directory' },
   wholesale_orders: { hi: 'ऑर्डर व 9-चरण डिस्पैच', en: 'Orders & 9-Stage Dispatch' },
   tally_sync: { hi: 'टैली प्राइम सिंक', en: 'TallyPrime Sync' },
   employees_hr: { hi: 'कर्मचारी व उपस्थिति (HR)', en: 'Employees & Attendance' },
   reports_center: { hi: 'रिपोर्ट्स (PDF / Excel)', en: 'Reports Center' },
   users_permissions: { hi: 'यूज़र, रोल व ऑडिट', en: 'Users, Roles & Audit' },
+  settings: { hi: 'सेटिंग्स (मास्टर व बैकअप)', en: 'Settings & Master Config' },
 };
 
 export const NAV_GROUP_LABELS: Record<string, BiText> = {

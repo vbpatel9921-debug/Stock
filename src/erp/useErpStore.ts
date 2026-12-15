@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ALL_MODULES,
   BOM_KRAFT_PER_SHEET,
+  DEFAULT_MASTER_SETTINGS,
   SHEET_GRADES,
   type AcRoomBatch,
   type AttendanceRecord,
@@ -13,6 +14,7 @@ import {
   type DispatchStage9,
   type EmployeeRecord,
   type EnterprisePurchaseOrder,
+  type ErpMasterSettings,
   type ErpRoleCode,
   type ErpState,
   type ErpUser,
@@ -166,6 +168,55 @@ function mergeWithSeedDefaults(parsed: Partial<ErpState>): ErpState {
     employees: Array.isArray(parsed.employees) ? parsed.employees : seed.employees,
     attendance: Array.isArray(parsed.attendance) ? parsed.attendance : seed.attendance,
     auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
+    masterSettings: normalizeMasterSettings(parsed.masterSettings),
+  };
+}
+
+function normalizeMasterSettings(raw?: Partial<ErpMasterSettings>): ErpMasterSettings {
+  const categories =
+    Array.isArray(raw?.categories) && raw.categories.length > 0
+      ? Array.from(new Set(raw.categories.map((c) => String(c).trim()).filter(Boolean)))
+      : [...DEFAULT_MASTER_SETTINGS.categories];
+  const thicknesses =
+    Array.isArray(raw?.thicknesses) && raw.thicknesses.length > 0
+      ? Array.from(new Set(raw.thicknesses.map((t) => String(t).trim()).filter(Boolean)))
+      : [...DEFAULT_MASTER_SETTINGS.thicknesses];
+  const finishes =
+    Array.isArray(raw?.finishes) && raw.finishes.length > 0
+      ? Array.from(new Set(raw.finishes.map((f) => String(f).trim()).filter(Boolean)))
+      : [...DEFAULT_MASTER_SETTINGS.finishes];
+  const kraftGsmOptions =
+    Array.isArray(raw?.kraftGsmOptions) && raw.kraftGsmOptions.length > 0
+      ? Array.from(
+          new Set(raw.kraftGsmOptions.map((n) => Math.round(Number(n))).filter((n) => n > 0))
+        ).sort((a, b) => a - b)
+      : [...DEFAULT_MASTER_SETTINGS.kraftGsmOptions];
+  const tissueOverlayGsmOptions =
+    Array.isArray(raw?.tissueOverlayGsmOptions) && raw.tissueOverlayGsmOptions.length > 0
+      ? Array.from(
+          new Set(
+            raw.tissueOverlayGsmOptions.map((n) => Math.round(Number(n))).filter((n) => n > 0)
+          )
+        ).sort((a, b) => a - b)
+      : [...DEFAULT_MASTER_SETTINGS.tissueOverlayGsmOptions];
+  const defaultTissueGsm =
+    Number(raw?.defaultTissueGsm) > 0
+      ? Math.round(Number(raw?.defaultTissueGsm))
+      : tissueOverlayGsmOptions.includes(28)
+      ? 28
+      : tissueOverlayGsmOptions[0] || 28;
+  const thicknessKraftBom: Record<string, number> = {
+    ...DEFAULT_MASTER_SETTINGS.thicknessKraftBom,
+    ...(raw?.thicknessKraftBom || {}),
+  };
+  return {
+    categories,
+    thicknesses,
+    finishes,
+    kraftGsmOptions,
+    tissueOverlayGsmOptions,
+    defaultTissueGsm,
+    thicknessKraftBom,
   };
 }
 
@@ -412,6 +463,23 @@ export interface GenerateBlindQrStickersInput {
   resinBatchNo?: string;
   generatedBy: string;
   isAdvancePrePrint: boolean;
+}
+
+export interface AddWarehouseReadyStockInput {
+  designCode: string;
+  designName: string;
+  folder: string;
+  category: DesignCategory;
+  thickness: LaminateThickness;
+  finish: LaminateFinish;
+  grade: SheetGrade;
+  godownLooseSheets: number;
+  orderReadySheets: number;
+  rackLocation: string;
+  reorderLevel: number;
+  mode: 'add' | 'set';
+  actor: string;
+  remarks?: string;
 }
 
 export function useErpStore() {
@@ -1407,8 +1475,10 @@ export function useErpStore() {
       }
 
       const isTissue = input.paperType === 'tissue' || roll.paperSubType === 'tissue';
+      const activeTissueGsm =
+        roll.gsm || state.masterSettings?.defaultTissueGsm || 28;
       const chosenDesignCode = isTissue
-        ? 'OVL-28'
+        ? `OVL-${activeTissueGsm}`
         : (input.designCode || roll.designCode || roll.sku).trim().toUpperCase();
       const linkedDesign = state.designs.find(
         (d) => d.designCode.toUpperCase() === chosenDesignCode
@@ -1419,7 +1489,7 @@ export function useErpStore() {
       const designCategory: DesignCategory =
         linkedDesign?.category || roll.designCategory || 'Plain/Pastel Color';
       const designName = isTissue
-        ? '28 GSM Wear Overlay Tissue'
+        ? `${activeTissueGsm} GSM Wear Overlay Tissue`
         : linkedDesign?.designName ||
           roll.name.replace(/Decor Roll/i, '').replace(/Roll/i, '').trim();
 
@@ -1627,7 +1697,11 @@ export function useErpStore() {
       const sheets = Math.round(Number(input.sheetsProduced));
       if (sheets <= 0) return { ok: false, error: 'Total sheets pressed must be > 0.' };
 
-      const kraftPerSheet = BOM_KRAFT_PER_SHEET[input.thickness];
+      const resolvedSettings = normalizeMasterSettings(state.masterSettings);
+      const kraftPerSheet =
+        resolvedSettings.thicknessKraftBom[input.thickness] ??
+        BOM_KRAFT_PER_SHEET[input.thickness] ??
+        4.5;
       const kraftNeeded = Number((sheets * kraftPerSheet).toFixed(1));
       const designNeeded = sheets;
       const tissueNeeded = sheets;
@@ -1862,6 +1936,395 @@ export function useErpStore() {
       };
     },
     [state.pressBatches, state.designs]
+  );
+
+  // --- MODULE 8A: LIVE GODOWN READY STOCK (OPENING / DIRECT STOCK ENTRY & BULK UPLOAD) ---
+  const addWarehouseReadyStock = useCallback(
+    (input: AddWarehouseReadyStockInput): ActionResult<WarehouseStockItem> => {
+      const code = input.designCode.trim().toUpperCase();
+      if (!code) {
+        return {
+          ok: false,
+          error: 'कृपया डिज़ाइन कोड दर्ज करें। (Design Code is required.)',
+        };
+      }
+      const folderName = input.folder.trim() || 'Senzo Fab';
+      const name = input.designName.trim() || code;
+      const loose = Math.max(0, Math.round(Number(input.godownLooseSheets) || 0));
+      const ready = Math.max(0, Math.round(Number(input.orderReadySheets) || 0));
+      const reorder = Math.max(0, Math.round(Number(input.reorderLevel) || 0));
+      const rack = input.rackLocation.trim() || 'Godown Bay A-01';
+
+      if (input.mode === 'add' && loose + ready <= 0) {
+        return {
+          ok: false,
+          error: 'कम से कम 1 शीट (खुला या बंडल पैक) दर्ज करें। (Enter at least 1 sheet to add.)',
+        };
+      }
+
+      const today = todayIso();
+      const nowTime = new Date().toTimeString().slice(0, 5);
+      let savedItem: WarehouseStockItem | undefined;
+
+      setState((prev) => {
+        // 1. Ensure folder exists
+        const nextFolders = prev.folders.some(
+          (f) => f.name.toLowerCase() === folderName.toLowerCase()
+        )
+          ? prev.folders
+          : [
+              ...prev.folders,
+              {
+                id: makeId('fld'),
+                name: folderName,
+                description: `${folderName} decorative laminate catalog`,
+                createdAt: today,
+              },
+            ];
+
+        // 2. Ensure design exists in Design Master
+        const existingDesign = prev.designs.find(
+          (d) => d.designCode.toUpperCase() === code
+        );
+        const nextDesigns = existingDesign
+          ? prev.designs.map((d) => {
+              if (d.id !== existingDesign.id) return d;
+              return {
+                ...d,
+                allowedThicknesses: d.allowedThicknesses.includes(input.thickness)
+                  ? d.allowedThicknesses
+                  : [...d.allowedThicknesses, input.thickness],
+                availableFinishes: d.availableFinishes.includes(input.finish)
+                  ? d.availableFinishes
+                  : [...d.availableFinishes, input.finish],
+              };
+            })
+          : [
+              {
+                id: makeId('des'),
+                designCode: code,
+                designName: name,
+                folder: folderName,
+                category: input.category,
+                allowedThicknesses: [input.thickness],
+                availableFinishes: [input.finish],
+                tissueRequired: input.category !== 'Liner',
+                status: 'Active' as const,
+                standardRate: 0,
+                createdAt: today,
+              },
+              ...prev.designs,
+            ];
+
+        // 3. Upsert into Warehouse Finished Goods Stock
+        const nextWarehouse = [...prev.warehouseStock];
+        const existingIdx = nextWarehouse.findIndex(
+          (w) =>
+            w.designCode.toUpperCase() === code &&
+            w.thickness === input.thickness &&
+            w.finish === input.finish &&
+            w.grade === input.grade
+        );
+
+        if (existingIdx >= 0) {
+          const cur = nextWarehouse[existingIdx];
+          savedItem = {
+            ...cur,
+            folder: folderName,
+            designName: name,
+            category: input.category,
+            godownLooseSheets: input.mode === 'add' ? cur.godownLooseSheets + loose : loose,
+            orderReadySheets: input.mode === 'add' ? cur.orderReadySheets + ready : ready,
+            reorderLevel: reorder > 0 ? reorder : cur.reorderLevel,
+            rackLocation: rack,
+            lastUpdated: today,
+          };
+          nextWarehouse[existingIdx] = savedItem;
+        } else {
+          savedItem = {
+            id: makeId('wh'),
+            folder: folderName,
+            thickness: input.thickness,
+            finish: input.finish,
+            designCode: code,
+            designName: name,
+            category: input.category,
+            grade: input.grade,
+            godownLooseSheets: loose,
+            orderReadySheets: ready,
+            reorderLevel: reorder || (input.grade === 'A Grade' ? 100 : 0),
+            standardRate: 0,
+            rackLocation: rack,
+            lastUpdated: today,
+          };
+          nextWarehouse.unshift(savedItem);
+        }
+
+        // 4. Mirror into 4-Godown Stock Godown register & movement log
+        const totalEntryQty = loose + ready;
+        const batchRef = `OPENING-${code}-${input.grade.replace(/\s+/g, '').toUpperCase()}`;
+        const nextGodownStocks = [...prev.godownStocks];
+        const gdIdx = nextGodownStocks.findIndex(
+          (g) =>
+            g.godown === 'stock_godown' &&
+            g.designNo.toUpperCase() === code &&
+            g.thickness === input.thickness &&
+            g.batchNo.toUpperCase() === batchRef
+        );
+        if (gdIdx >= 0) {
+          const curG = nextGodownStocks[gdIdx];
+          nextGodownStocks[gdIdx] = {
+            ...curG,
+            availableQty: input.mode === 'add' ? curG.availableQty + loose : loose,
+            reservedQty: input.mode === 'add' ? curG.reservedQty + ready : ready,
+            location: rack,
+            lastUpdated: today,
+          };
+        } else {
+          nextGodownStocks.unshift({
+            id: makeId('gd'),
+            godown: 'stock_godown',
+            category: `Finished Laminate (${input.grade})`,
+            designNo: code,
+            thickness: input.thickness,
+            batchNo: batchRef,
+            location: rack,
+            availableQty: loose,
+            reservedQty: ready,
+            damagedQty: 0,
+            unit: 'Sheets',
+            reorderLevel: reorder || 100,
+            lastUpdated: today,
+          });
+        }
+
+        const movementEntry: GodownMovementLog = {
+          id: makeId('gmv'),
+          date: today,
+          time: nowTime,
+          movementType: input.mode === 'add' ? 'Stock In' : 'Stock Adjustment',
+          godown: 'stock_godown',
+          designNo: code,
+          batchNo: batchRef,
+          qty: totalEntryQty,
+          unit: 'Sheets',
+          actor: input.actor || 'Stock Manager',
+          remarks:
+            input.remarks?.trim() ||
+            `${folderName} · ${input.thickness} ${input.finish} (${input.grade}) — ${
+              input.mode === 'add' ? 'Added' : 'Set'
+            } Loose: ${loose}, Ready: ${ready}`,
+        };
+
+        const auditEntry: AuditLogEntry = {
+          id: makeId('aud'),
+          timestamp: new Date().toISOString(),
+          actorName: input.actor || 'Stock Manager',
+          actorRole: currentUser?.roleTitle || 'Stock Manager',
+          moduleKey: 'warehouse',
+          action: input.mode === 'add' ? 'GODOWN_STOCK_ADDED' : 'GODOWN_STOCK_ADJUSTED',
+          entityRef: `${code} (${input.thickness} ${input.finish} ${input.grade})`,
+          details: `Loose: ${loose} sh, Order Ready: ${ready} sh · Rack: ${rack}`,
+        };
+
+        return {
+          ...prev,
+          folders: nextFolders,
+          designs: nextDesigns,
+          warehouseStock: nextWarehouse,
+          godownStocks: nextGodownStocks,
+          godownMovements: [movementEntry, ...prev.godownMovements],
+          auditLogs: [auditEntry, ...prev.auditLogs],
+        };
+      });
+
+      return {
+        ok: true,
+        message:
+          input.mode === 'add'
+            ? `${code} (${input.thickness} · ${input.finish} · ${input.grade}) का ${loose + ready} शीट रेडी स्टॉक गोदाम में जुड़ गया।`
+            : `${code} (${input.thickness} · ${input.finish} · ${input.grade}) का लाइव गोदाम स्टॉक अपडेट हो गया (${loose + ready} शीट)।`,
+        data: savedItem,
+      };
+    },
+    [currentUser?.roleTitle]
+  );
+
+  const bulkImportWarehouseReadyStock = useCallback(
+    (
+      rows: Omit<AddWarehouseReadyStockInput, 'actor' | 'mode'>[],
+      actor: string
+    ): ActionResult<{ imported: number }> => {
+      const validRows = rows.filter(
+        (r) =>
+          r.designCode.trim().length > 0 &&
+          (Math.max(0, Math.round(Number(r.godownLooseSheets) || 0)) +
+            Math.max(0, Math.round(Number(r.orderReadySheets) || 0)) >
+            0)
+      );
+      if (validRows.length === 0) {
+        return {
+          ok: false,
+          error: 'CSV फ़ाइल में कोई मान्य स्टॉक रो नहीं मिली। (No valid stock rows found in CSV.)',
+        };
+      }
+
+      const today = todayIso();
+      const nowTime = new Date().toTimeString().slice(0, 5);
+
+      setState((prev) => {
+        const nextFolders = [...prev.folders];
+        const nextDesigns = [...prev.designs];
+        const nextWarehouse = [...prev.warehouseStock];
+        const nextGodownStocks = [...prev.godownStocks];
+        const newMovements: GodownMovementLog[] = [];
+
+        for (const r of validRows) {
+          const code = r.designCode.trim().toUpperCase();
+          const folderName = r.folder.trim() || 'Senzo Fab';
+          const name = r.designName.trim() || code;
+          const loose = Math.max(0, Math.round(Number(r.godownLooseSheets) || 0));
+          const ready = Math.max(0, Math.round(Number(r.orderReadySheets) || 0));
+          const reorder = Math.max(0, Math.round(Number(r.reorderLevel) || 0));
+          const rack = r.rackLocation.trim() || 'Godown Bay A-01';
+
+          if (!nextFolders.some((f) => f.name.toLowerCase() === folderName.toLowerCase())) {
+            nextFolders.push({
+              id: makeId('fld'),
+              name: folderName,
+              description: `${folderName} decorative laminate catalog`,
+              createdAt: today,
+            });
+          }
+
+          if (!nextDesigns.some((d) => d.designCode.toUpperCase() === code)) {
+            nextDesigns.unshift({
+              id: makeId('des'),
+              designCode: code,
+              designName: name,
+              folder: folderName,
+              category: r.category,
+              allowedThicknesses: [r.thickness],
+              availableFinishes: [r.finish],
+              tissueRequired: r.category !== 'Liner',
+              status: 'Active',
+              standardRate: 0,
+              createdAt: today,
+            });
+          }
+
+          const idx = nextWarehouse.findIndex(
+            (w) =>
+              w.designCode.toUpperCase() === code &&
+              w.thickness === r.thickness &&
+              w.finish === r.finish &&
+              w.grade === r.grade
+          );
+          if (idx >= 0) {
+            nextWarehouse[idx] = {
+              ...nextWarehouse[idx],
+              godownLooseSheets: nextWarehouse[idx].godownLooseSheets + loose,
+              orderReadySheets: nextWarehouse[idx].orderReadySheets + ready,
+              rackLocation: rack,
+              lastUpdated: today,
+            };
+          } else {
+            nextWarehouse.unshift({
+              id: makeId('wh'),
+              folder: folderName,
+              thickness: r.thickness,
+              finish: r.finish,
+              designCode: code,
+              designName: name,
+              category: r.category,
+              grade: r.grade,
+              godownLooseSheets: loose,
+              orderReadySheets: ready,
+              reorderLevel: reorder || (r.grade === 'A Grade' ? 100 : 0),
+              standardRate: 0,
+              rackLocation: rack,
+              lastUpdated: today,
+            });
+          }
+
+          const batchRef = `OPENING-${code}-${r.grade.replace(/\s+/g, '').toUpperCase()}`;
+          const gdIdx = nextGodownStocks.findIndex(
+            (g) =>
+              g.godown === 'stock_godown' &&
+              g.designNo.toUpperCase() === code &&
+              g.thickness === r.thickness &&
+              g.batchNo.toUpperCase() === batchRef
+          );
+          if (gdIdx >= 0) {
+            nextGodownStocks[gdIdx] = {
+              ...nextGodownStocks[gdIdx],
+              availableQty: nextGodownStocks[gdIdx].availableQty + loose,
+              reservedQty: nextGodownStocks[gdIdx].reservedQty + ready,
+              location: rack,
+              lastUpdated: today,
+            };
+          } else {
+            nextGodownStocks.unshift({
+              id: makeId('gd'),
+              godown: 'stock_godown',
+              category: `Finished Laminate (${r.grade})`,
+              designNo: code,
+              thickness: r.thickness,
+              batchNo: batchRef,
+              location: rack,
+              availableQty: loose,
+              reservedQty: ready,
+              damagedQty: 0,
+              unit: 'Sheets',
+              reorderLevel: reorder || 100,
+              lastUpdated: today,
+            });
+          }
+
+          newMovements.push({
+            id: makeId('gmv'),
+            date: today,
+            time: nowTime,
+            movementType: 'Stock In',
+            godown: 'stock_godown',
+            designNo: code,
+            batchNo: batchRef,
+            qty: loose + ready,
+            unit: 'Sheets',
+            actor: actor || 'Stock Manager',
+            remarks: `Bulk Opening Stock (${folderName} · ${r.thickness} ${r.finish} ${r.grade}) — Loose: ${loose}, Ready: ${ready}`,
+          });
+        }
+
+        const auditEntry: AuditLogEntry = {
+          id: makeId('aud'),
+          timestamp: new Date().toISOString(),
+          actorName: actor || 'Stock Manager',
+          actorRole: currentUser?.roleTitle || 'Stock Manager',
+          moduleKey: 'warehouse',
+          action: 'GODOWN_BULK_IMPORT',
+          entityRef: `${validRows.length} SKUs`,
+          details: `Imported ${validRows.length} ready godown stock rows via CSV`,
+        };
+
+        return {
+          ...prev,
+          folders: nextFolders,
+          designs: nextDesigns,
+          warehouseStock: nextWarehouse,
+          godownStocks: nextGodownStocks,
+          godownMovements: [...newMovements, ...prev.godownMovements],
+          auditLogs: [auditEntry, ...prev.auditLogs],
+        };
+      });
+
+      return {
+        ok: true,
+        message: `${validRows.length} रेडी स्टॉक एंट्री सफलतापूर्वक लाइव गोदाम में जुड़ गईं।`,
+        data: { imported: validRows.length },
+      };
+    },
+    [currentUser?.roleTitle]
   );
 
   // --- MODULE 8: 3-STAGE ORDER-TO-DISPATCH WORKFLOW ---
@@ -3216,9 +3679,126 @@ export function useErpStore() {
     return { ok: true, message: 'ERP reset to Somya Touch Morbi sample dataset.' };
   }, []);
 
+  const masterSettings: ErpMasterSettings = normalizeMasterSettings(state.masterSettings);
+
+  const updateMasterSettings = useCallback(
+    (nextRaw: Partial<ErpMasterSettings>): ActionResult<ErpMasterSettings> => {
+      const normalized = normalizeMasterSettings({
+        ...normalizeMasterSettings(state.masterSettings),
+        ...nextRaw,
+      });
+      if (normalized.categories.length === 0) {
+        return { ok: false, error: 'कम से कम 1 कैटेगरी होना आवश्यक है। (At least 1 category is required.)' };
+      }
+      if (normalized.thicknesses.length === 0) {
+        return { ok: false, error: 'कम से कम 1 थिकनेस होना आवश्यक है। (At least 1 thickness is required.)' };
+      }
+      if (normalized.finishes.length === 0) {
+        return { ok: false, error: 'कम से कम 1 फ़िनिश होना आवश्यक है। (At least 1 finish is required.)' };
+      }
+      const nextState: ErpState = {
+        ...state,
+        masterSettings: normalized,
+        auditLogs: [
+          {
+            id: makeId('aud'),
+            timestamp: new Date().toISOString(),
+            actorName: currentUser?.fullName || 'Admin',
+            actorRole: currentUser?.roleTitle || 'Super Admin',
+            moduleKey: 'settings',
+            action: 'MASTER_SETTINGS_UPDATED',
+            entityRef: 'System Master Config',
+            details: `Categories: ${normalized.categories.length}, Thicknesses: ${normalized.thicknesses.length}, Finishes: ${normalized.finishes.length}, Default Tissue GSM: ${normalized.defaultTissueGsm}`,
+          },
+          ...state.auditLogs,
+        ],
+      };
+      setState(nextState);
+      return {
+        ok: true,
+        message: 'सेटिंग्स सफलतापूर्वक सेव हो गईं! (Master settings saved & synced.)',
+        data: normalized,
+      };
+    },
+    [state, currentUser?.fullName, currentUser?.roleTitle]
+  );
+
+  type DataDeleteSection =
+    | 'stock'
+    | 'orders'
+    | 'production'
+    | 'raw_materials'
+    | 'designs'
+    | 'parties'
+    | 'logs';
+
+  const deleteSelectedData = useCallback(
+    (sections: DataDeleteSection[]): ActionResult => {
+      if (sections.length === 0) {
+        return { ok: false, error: 'डिलीट करने के लिए कम से कम एक सेक्शन चुनें। (Select at least one data section to clear.)' };
+      }
+      const has = (s: DataDeleteSection) => sections.includes(s);
+      const nextState: ErpState = {
+        ...state,
+        warehouseStock: has('stock') ? [] : state.warehouseStock,
+        godownStocks: has('stock') ? [] : state.godownStocks,
+        godownMovements: has('stock') ? [] : state.godownMovements,
+        orders: has('orders') ? [] : state.orders,
+        quotations: has('orders') ? [] : state.quotations,
+        resinStock: has('production') ? { phenolicKg: 0, melamineKg: 0 } : state.resinStock,
+        resinBatches: has('production') ? [] : state.resinBatches,
+        standardKraftSheets: has('production') ? 0 : state.standardKraftSheets,
+        impregnationRuns: has('production') ? [] : state.impregnationRuns,
+        acRoomBatches: has('production') ? [] : state.acRoomBatches,
+        climateLogs: has('production') ? [] : state.climateLogs,
+        pressIssueSlips: has('production') ? [] : state.pressIssueSlips,
+        pressBatches: has('production') ? [] : state.pressBatches,
+        productionJobs: has('production') ? [] : state.productionJobs,
+        qcSortings: has('production') ? [] : state.qcSortings,
+        qrStickers: has('production') ? [] : state.qrStickers,
+        bundles: has('production') ? [] : state.bundles,
+        rawMaterials: has('raw_materials') ? [] : state.rawMaterials,
+        grns: has('raw_materials') ? [] : state.grns,
+        purchaseOrders: has('raw_materials') ? [] : state.purchaseOrders,
+        folders: has('designs') ? [] : state.folders,
+        designs: has('designs') ? [] : state.designs,
+        parties: has('parties') ? [] : state.parties,
+        partyLedger: has('parties') ? [] : state.partyLedger,
+        tallyMappings: has('parties') ? [] : state.tallyMappings,
+        tallySyncQueue: has('parties') ? [] : state.tallySyncQueue,
+        employees: has('parties') ? [] : state.employees,
+        attendance: has('parties') ? [] : state.attendance,
+        productionEvents: has('logs') ? [] : state.productionEvents,
+        qrScanLogs: has('logs') ? [] : state.qrScanLogs,
+        auditLogs: has('logs') ? [] : state.auditLogs,
+      };
+      setState(nextState);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch {
+        // ignore storage errors
+      }
+      if (auth.currentUser) {
+        setCloudSyncStatus('syncing');
+        void saveErpStateToCloud(
+          nextState,
+          currentUser?.fullName || auth.currentUser.email || 'Admin'
+        ).then((res) => {
+          setCloudSyncStatus(res.ok ? 'synced' : 'error');
+        });
+      }
+      return {
+        ok: true,
+        message: `चुने हुए ${sections.length} डेटा सेक्शन सफलतापूर्वक डिलीट हो गए। (Selected data cleared.)`,
+      };
+    },
+    [state, currentUser?.fullName]
+  );
+
   const clearAllData = useCallback((): ActionResult => {
     const clearedState: ErpState = {
       users: state.users,
+      masterSettings: normalizeMasterSettings(state.masterSettings),
       folders: [],
       designs: [],
       rawMaterials: [],
@@ -3270,10 +3850,11 @@ export function useErpStore() {
       ok: true,
       message: 'सभी फैक्ट्री डेटा सफलतापूर्वक डिलीट कर दिया गया है। (All factory data permanently cleared.)',
     };
-  }, [state.users, currentUser?.fullName]);
+  }, [state.users, state.masterSettings, currentUser?.fullName]);
 
   return {
     state,
+    masterSettings,
     currentUser,
     cloudUser,
     authLoading,
@@ -3286,6 +3867,8 @@ export function useErpStore() {
     activateUserFirebaseLogin,
     syncAllStaffLoginsToFirebase,
     deleteUser,
+    updateMasterSettings,
+    deleteSelectedData,
     createFolder,
     renameFolder,
     saveDesign,
@@ -3315,6 +3898,8 @@ export function useErpStore() {
     addAuthorizedCorrection,
     advanceFinishingStage,
     submitSortingQc,
+    addWarehouseReadyStock,
+    bulkImportWarehouseReadyStock,
     createWholesaleOrder,
     pickAndWrapOrder,
     finalDispatchOrder,

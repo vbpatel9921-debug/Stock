@@ -12,9 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  FINISHES,
   SHEET_GRADES,
-  THICKNESSES,
   WRAPPING_TYPES,
   type DispatchStage9,
   type LaminateFinish,
@@ -55,6 +53,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
 }) => {
   const {
     state,
+    masterSettings,
     createWholesaleOrder,
     pickAndWrapOrder,
     finalDispatchOrder,
@@ -614,10 +613,10 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                         items: [
                           ...prev.items,
                           {
-                            thickness: '0.82mm',
+                            thickness: masterSettings.thicknesses[1] || masterSettings.thicknesses[0] || '0.82mm',
                             designCode: state.designs[0]?.designCode || 'ST-1042',
                             designName: state.designs[0]?.designName || 'Linen Weave Ivory',
-                            finish: 'SF',
+                            finish: masterSettings.finishes[0] || 'SF',
                             grade: 'A Grade',
                             quantity: 50,
                             rate: 0,
@@ -701,7 +700,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                         }
                         className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs"
                       >
-                        {THICKNESSES.map((t) => (
+                        {masterSettings.thicknesses.map((t) => (
                           <option key={t} value={t}>
                             {t}
                           </option>
@@ -726,7 +725,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                         }
                         className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
                       >
-                        {FINISHES.map((f) => (
+                        {masterSettings.finishes.map((f) => (
                           <option key={f} value={f}>
                             {f}
                           </option>

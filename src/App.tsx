@@ -23,6 +23,7 @@ import {
   RefreshCw,
   ScanLine,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingCart,
   Snowflake,
@@ -57,6 +58,7 @@ import { TallyIntegrationView } from './erp/components/TallyIntegrationView';
 import { EmployeeHrView } from './erp/components/EmployeeHrView';
 import { ReportsCenterView } from './erp/components/ReportsCenterView';
 import { UsersPermissionsView } from './erp/components/UsersPermissionsView';
+import { SettingsView } from './erp/components/SettingsView';
 import { QrTraceabilityModal } from './erp/components/QrTraceabilityModal';
 
 type NavGroupKey = 'overview' | 'purchase_stock' | 'production_qr' | 'sales_accounts' | 'admin_hr';
@@ -90,6 +92,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'employees_hr', group: 'admin_hr', icon: UserCheck },
   { id: 'reports_center', group: 'admin_hr', icon: FileBarChart2 },
   { id: 'users_permissions', group: 'admin_hr', icon: ShieldCheck },
+  { id: 'settings', group: 'admin_hr', icon: Settings },
 ];
 
 const NAV_GROUPS: NavGroupKey[] = [
@@ -652,6 +655,22 @@ export default function App() {
               <span>{tx(lang, 'QR स्कैन', 'Scan QR')}</span>
             </button>
 
+            {allowedModules.includes('settings') && (
+              <button
+                type="button"
+                onClick={() => handleSelectModule('settings')}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  activeModule === 'settings'
+                    ? 'border-amber-600 bg-amber-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-amber-500 hover:bg-amber-50'
+                }`}
+                title={tx(lang, 'सेटिंग्स व मास्टर कंट्रोल', 'Settings & Master Config')}
+              >
+                <Settings className={`h-3.5 w-3.5 ${activeModule === 'settings' ? 'text-white' : 'text-amber-600'}`} />
+                <span className="hidden lg:inline">{tx(lang, 'सेटिंग्स', 'Settings')}</span>
+              </button>
+            )}
+
             {currentUser.isAdmin && (
               <>
                 <button
@@ -798,7 +817,14 @@ export default function App() {
               onOpenScanner={openQrScanner}
             />
           )}
-          {activeModule === 'warehouse' && <FinishedGoodsView state={store.state} />}
+          {activeModule === 'warehouse' && (
+            <FinishedGoodsView
+              store={store}
+              operatorName={currentUser.fullName}
+              onNotify={notify}
+              lang={lang}
+            />
+          )}
           {activeModule === 'party_sales' && (
             <PartySalesView store={store} onNotify={notify} lang={lang} />
           )}
@@ -825,6 +851,9 @@ export default function App() {
           )}
           {activeModule === 'users_permissions' && currentUser.isAdmin && (
             <UsersPermissionsView store={store} onNotify={notify} lang={lang} />
+          )}
+          {activeModule === 'settings' && (
+            <SettingsView store={store} onNotify={notify} lang={lang} />
           )}
         </main>
       </div>

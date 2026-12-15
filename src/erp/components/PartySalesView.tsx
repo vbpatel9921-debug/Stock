@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FileText, Plus, Users } from 'lucide-react';
 import type { ErpStore } from '../useErpStore';
-import { THICKNESSES, type LaminateThickness, type PartyType } from '../types';
+import { type LaminateThickness, type PartyType } from '../types';
 import { tx, type UiLanguage } from '../i18n';
 
 interface PartySalesViewProps {
@@ -27,7 +27,9 @@ export const PartySalesView: React.FC<PartySalesViewProps> = ({ store, onNotify,
   // Order Inquiry Form
   const [qPartyId, setQPartyId] = useState(store.state.parties[0]?.id || '');
   const [qDesign, setQDesign] = useState(store.state.designs[0]?.designCode || '');
-  const [qThickness, setQThickness] = useState<LaminateThickness>('0.92mm');
+  const [qThickness, setQThickness] = useState<LaminateThickness>(
+    store.masterSettings.thicknesses[store.masterSettings.thicknesses.length - 1] || '0.92mm'
+  );
   const [qQty, setQQty] = useState('150');
 
   const filteredParties = useMemo(() => {
@@ -303,7 +305,7 @@ export const PartySalesView: React.FC<PartySalesViewProps> = ({ store, onNotify,
                   onChange={(e) => setQThickness(e.target.value as LaminateThickness)}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2"
                 >
-                  {THICKNESSES.map((t) => (
+                  {store.masterSettings.thicknesses.map((t) => (
                     <option key={t} value={t}>
                       {t}
                     </option>

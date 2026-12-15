@@ -11,9 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DESIGN_CATEGORIES,
-  FINISHES,
-  THICKNESSES,
   type DesignCategory,
   type DesignMasterItem,
   type LaminateFinish,
@@ -28,7 +25,15 @@ interface DesignMasterViewProps {
 }
 
 export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNotify }) => {
-  const { state, createFolder, renameFolder, saveDesign, deleteDesign, bulkImportDesigns } = store;
+  const {
+    state,
+    masterSettings,
+    createFolder,
+    renameFolder,
+    saveDesign,
+    deleteDesign,
+    bulkImportDesigns,
+  } = store;
 
   const [selectedFolder, setSelectedFolder] = useState<string>('ALL');
   const [search, setSearch] = useState('');
@@ -48,12 +53,12 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
     designCode: '',
     designName: '',
     folder: state.folders[0]?.name || 'Senzo Fab',
-    category: 'Fabric' as DesignCategory,
-    allowedThicknesses: ['0.72mm', '0.82mm', '0.92mm'] as LaminateThickness[],
-    availableFinishes: ['SF', 'Structure'] as LaminateFinish[],
+    category: (masterSettings.categories[0] || 'Fabric') as DesignCategory,
+    allowedThicknesses: [...masterSettings.thicknesses] as LaminateThickness[],
+    availableFinishes: masterSettings.finishes.slice(0, 2) as LaminateFinish[],
     tissueRequired: true,
     status: 'Active' as 'Active' | 'Discontinued',
-    standardRate: 640,
+    standardRate: 0,
   });
 
   const filteredDesigns = useMemo(() => {
@@ -105,12 +110,12 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
       designCode: '',
       designName: '',
       folder: selectedFolder !== 'ALL' ? selectedFolder : state.folders[0]?.name || 'Senzo Fab',
-      category: 'Fabric',
-      allowedThicknesses: ['0.72mm', '0.82mm', '0.92mm'],
-      availableFinishes: ['SF', 'Structure'],
+      category: masterSettings.categories[0] || 'Fabric',
+      allowedThicknesses: [...masterSettings.thicknesses],
+      availableFinishes: masterSettings.finishes.slice(0, 2),
       tissueRequired: true,
       status: 'Active',
-      standardRate: 640,
+      standardRate: 0,
     });
     setShowDesignModal(true);
   };
@@ -548,7 +553,7 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
                   }
                   className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                 >
-                  {DESIGN_CATEGORIES.map((c) => (
+                  {masterSettings.categories.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -560,8 +565,8 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
                 <label className="block text-xs font-semibold text-slate-700">
                   Allowed Thicknesses
                 </label>
-                <div className="mt-1.5 flex gap-2">
-                  {THICKNESSES.map((t) => {
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {masterSettings.thicknesses.map((t) => {
                     const active = designForm.allowedThicknesses.includes(t);
                     return (
                       <button
@@ -585,8 +590,8 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
                 <label className="block text-xs font-semibold text-slate-700">
                   Available Finishes
                 </label>
-                <div className="mt-1.5 flex gap-2">
-                  {FINISHES.map((f) => {
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {masterSettings.finishes.map((f) => {
                     const active = designForm.availableFinishes.includes(f);
                     return (
                       <button
@@ -618,7 +623,7 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    <option value="yes">Yes (28 GSM Overlay)</option>
+                    <option value="yes">Yes ({masterSettings.defaultTissueGsm} GSM Overlay)</option>
                     <option value="no">No</option>
                   </select>
                 </div>

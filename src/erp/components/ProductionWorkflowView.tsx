@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, PauseCircle, PlayCircle, Plus, Repeat } from 'lucide-react';
 import type { ErpStore } from '../useErpStore';
-import { FINISHES, THICKNESSES, type LaminateFinish, type LaminateThickness } from '../types';
+import { type LaminateFinish, type LaminateThickness } from '../types';
 import { PRODUCTION_STEPS_13, tx, type UiLanguage } from '../i18n';
 
 interface ProductionWorkflowViewProps {
@@ -22,8 +22,10 @@ export const ProductionWorkflowView: React.FC<ProductionWorkflowViewProps> = ({
 
   const firstDesign = store.state.designs[0];
   const [designCode, setDesignCode] = useState(firstDesign?.designCode || 'ST-1042');
-  const [thickness, setThickness] = useState<LaminateThickness>('0.92mm');
-  const [finish, setFinish] = useState<LaminateFinish>('SF');
+  const [thickness, setThickness] = useState<LaminateThickness>(
+    store.masterSettings.thicknesses[store.masterSettings.thicknesses.length - 1] || '0.92mm'
+  );
+  const [finish, setFinish] = useState<LaminateFinish>(store.masterSettings.finishes[0] || 'SF');
   const [inputQty, setInputQty] = useState('140');
   const [pressNo, setPressNo] = useState('Press-01');
   const [rollNo, setRollNo] = useState('DRL-1042-09');
@@ -322,13 +324,13 @@ export const ProductionWorkflowView: React.FC<ProductionWorkflowViewProps> = ({
               <div>
                 <label className="font-semibold text-slate-700">Thickness</label>
                 <select value={thickness} onChange={(e) => setThickness(e.target.value as LaminateThickness)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
-                  {THICKNESSES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  {store.masterSettings.thicknesses.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
               <div>
                 <label className="font-semibold text-slate-700">Finish</label>
                 <select value={finish} onChange={(e) => setFinish(e.target.value as LaminateFinish)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
-                  {FINISHES.map((f) => <option key={f} value={f}>{f}</option>)}
+                  {store.masterSettings.finishes.map((f) => <option key={f} value={f}>{f}</option>)}
                 </select>
               </div>
               <div>

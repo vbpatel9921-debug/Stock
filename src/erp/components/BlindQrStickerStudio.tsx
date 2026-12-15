@@ -19,8 +19,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  FINISHES,
-  THICKNESSES,
   type LaminateFinish,
   type LaminateThickness,
   type PressQrSticker,
@@ -141,7 +139,7 @@ export const BlindQrStickerStudio: React.FC<BlindQrStickerStudioProps> = ({
   onNotify,
   onOpenScanner,
 }) => {
-  const { state, generateBlindQrStickers } = store;
+  const { state, masterSettings, generateBlindQrStickers } = store;
   const tomorrow = useMemo(() => getTomorrowIso(), []);
   const activeDesigns = useMemo(
     () => state.designs.filter((d) => d.status === 'Active'),
@@ -169,8 +167,8 @@ export const BlindQrStickerStudio: React.FC<BlindQrStickerStudioProps> = ({
     folder: defaultDesign?.folder || state.folders[0]?.name || 'Senzo Fab',
     designCode: defaultDesign?.designCode || 'ST-1042',
     designName: defaultDesign?.designName || 'Linen Weave Ivory',
-    thickness: '0.92mm' as LaminateThickness,
-    finish: 'SF' as LaminateFinish,
+    thickness: (masterSettings.thicknesses[masterSettings.thicknesses.length - 1] || '0.92mm') as LaminateThickness,
+    finish: (masterSettings.finishes[0] || 'SF') as LaminateFinish,
     dryerRunNo: state.impregnationRuns.find((r) => r.paperKind === 'design')?.runNo || 'DD-2612-14',
     acBatchId:
       state.acRoomBatches.find((b) => b.paperType === 'Design Paper')?.batchId || 'ACR-1042-01',
@@ -561,7 +559,7 @@ export const BlindQrStickerStudio: React.FC<BlindQrStickerStudioProps> = ({
                 }
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
               >
-                {THICKNESSES.map((t) => (
+                {masterSettings.thicknesses.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -575,7 +573,7 @@ export const BlindQrStickerStudio: React.FC<BlindQrStickerStudioProps> = ({
                 onChange={(e) => setForm({ ...form, finish: e.target.value as LaminateFinish })}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
               >
-                {FINISHES.map((f) => (
+                {masterSettings.finishes.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>

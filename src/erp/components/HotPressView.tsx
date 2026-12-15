@@ -2,8 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Download, Factory, Gauge, Layers, QrCode, ScanLine, X } from 'lucide-react';
 import {
   BOM_KRAFT_PER_SHEET,
-  FINISHES,
-  THICKNESSES,
   type LaminateFinish,
   type LaminateThickness,
 } from '../types';
@@ -24,7 +22,9 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
   onNotify,
   onOpenScanner,
 }) => {
-  const { state, createPressBatch } = store;
+  const { state, masterSettings, createPressBatch } = store;
+  const getKraftBom = (th: string) =>
+    masterSettings.thicknessKraftBom[th] ?? BOM_KRAFT_PER_SHEET[th] ?? 4.5;
   const today = new Date().toISOString().slice(0, 10);
   const [activeTab, setActiveTab] = useState<'press_loads' | 'blind_qr'>('press_loads');
   const [showModal, setShowModal] = useState(false);
@@ -41,9 +41,9 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
     issueSlipId: activeWipSlips[0]?.id || '',
     date: today,
     pressNo: 'Hydraulic Press #1 (14 Daylight)',
-    thickness: '0.82mm' as LaminateThickness,
+    thickness: (masterSettings.thicknesses[1] || masterSettings.thicknesses[0] || '0.82mm') as LaminateThickness,
     folder: activeWipSlips[0]?.folder || state.folders[0]?.name || 'Senzo Fab',
-    finish: 'SF' as LaminateFinish,
+    finish: (masterSettings.finishes[0] || 'SF') as LaminateFinish,
     sheetsProduced: 100,
     daylightLoad: '12 Daylights × 10 Sheets',
     temperatureC: 146,
@@ -60,9 +60,9 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
       issueSlipId: selectedId,
       date: today,
       pressNo: 'Hydraulic Press #1 (14 Daylight)',
-      thickness: '0.82mm',
+      thickness: masterSettings.thicknesses[1] || masterSettings.thicknesses[0] || '0.82mm',
       folder: slip?.folder || state.folders[0]?.name || 'Senzo Fab',
-      finish: 'SF',
+      finish: masterSettings.finishes[0] || 'SF',
       sheetsProduced: Math.min(100, maxPress || 100),
       daylightLoad: '12 Daylights × 10 Sheets',
       temperatureC: 146,
@@ -80,7 +80,7 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
 
   const bomCalc = useMemo(() => {
     const sheets = Math.max(0, Number(form.sheetsProduced) || 0);
-    const kraftFactor = BOM_KRAFT_PER_SHEET[form.thickness];
+    const kraftFactor = getKraftBom(form.thickness);
     const kraftNeeded = Number((sheets * kraftFactor).toFixed(1));
     const designNeeded = sheets;
     const tissueNeeded = sheets;
@@ -97,7 +97,7 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
       tissueOk,
       allOk: kraftOk && designOk && tissueOk && sheets > 0 && Boolean(selectedSlip),
     };
-  }, [form.sheetsProduced, form.thickness, state.standardKraftSheets, selectedSlip]);
+  }, [form.sheetsProduced, form.thickness, state.standardKraftSheets, selectedSlip, masterSettings]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,10 +243,14 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
             {state.standardKraftSheets.toLocaleString('en-IN')}{' '}
             <span className="text-xs font-medium text-slate-500">Sheets</span>
           </div>
-          <div className="mt-2 text-xs text-slate-500">
-            0.72mm: <strong className="font-mono text-slate-800">3.5</strong> · 0.82mm:{' '}
-            <strong className="font-mono text-slate-800">4.5</strong> · 0.92mm:{' '}
-            <strong className="font-mono text-slate-800">5.5</strong> Kraft/sh
+          <div className="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-slate-500">
+            {masterSettings.thicknesses.map((t, idx) => (
+              <span key={t}>
+                {idx > 0 && '· '}
+                {t}: <strong className="font-mono text-slate-800">{getKraftBom(t)}</strong>
+              </span>
+            ))}
+            <span>Kraft/sh</span>
           </div>
         </div>
 
@@ -431,9 +435,9 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-semibold"
                   >
-                    {THICKNESSES.map((t) => (
+                    {masterSettings.thicknesses.map((t) => (
                       <option key={t} value={t}>
-                        {t} ({BOM_KRAFT_PER_SHEET[t]} Kraft)
+                        {t} ({getKraftBom(t)} Kraft)
                       </option>
                     ))}
                   </select>
@@ -463,7 +467,7 @@ export const HotPressView: React.FC<HotPressViewProps> = ({
                     }
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                   >
-                    {FINISHES.map((f) => (
+                    {masterSettings.finishes.map((f) => (
                       <option key={f} value={f}>
                         {f}
                       </option>

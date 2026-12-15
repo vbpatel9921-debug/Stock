@@ -1,9 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Download, PackagePlus, Search, X } from 'lucide-react';
 import {
-  DESIGN_CATEGORIES,
-  FINISHES,
-  KRAFT_GSM_OPTIONS,
   type DesignCategory,
   type LaminateFinish,
   type PaperRollSubType,
@@ -23,7 +20,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
   store,
   onNotify,
 }) => {
-  const { state, recordGrn, addRawMaterial } = store;
+  const { state, masterSettings, recordGrn, addRawMaterial } = store;
   const today = new Date().toISOString().slice(0, 10);
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
@@ -59,12 +56,12 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
     supplier: 'Morbi Kraft Paper Mills',
     paperSubType: 'kraft' as PaperRollSubType,
     rollBatchNo: `KRL-${Date.now().toString().slice(-4)}`,
-    gsm: 170,
+    gsm: masterSettings.kraftGsmOptions[masterSettings.kraftGsmOptions.length - 1] || 170,
     rollWidthMm: 1260,
     designCode: activeDesigns[0]?.designCode || '',
     folder: activeDesigns[0]?.folder || state.folders[0]?.name || 'Senzo Fab',
-    designCategory: (activeDesigns[0]?.category || 'Fabric') as DesignCategory,
-    moldFinish: 'SF' as LaminateFinish,
+    designCategory: (activeDesigns[0]?.category || masterSettings.categories[0] || 'Fabric') as DesignCategory,
+    moldFinish: (masterSettings.finishes[0] || 'SF') as LaminateFinish,
     notes: '',
   });
 
@@ -191,7 +188,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
             Raw Material &amp; Purchase Store (GRN)
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Chemicals in Chemical Tank/Store · Kraft Rolls (145/155/170 GSM) in Ambient Godown · Design &amp; Tissue Rolls in Dry Paper Store.
+            Chemicals in Chemical Tank/Store · Kraft Rolls ({masterSettings.kraftGsmOptions.join('/')} GSM) in Ambient Godown · Design &amp; {masterSettings.defaultTissueGsm} GSM Tissue Rolls in Dry Paper Store.
           </p>
         </div>
 
@@ -233,7 +230,9 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {summary.kraftKg.toLocaleString('en-IN')} <span className="text-xs text-slate-500">KG</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">145 / 155 / 170 GSM Kraft Rolls</div>
+          <div className="mt-1 text-xs text-slate-500">
+            {masterSettings.kraftGsmOptions.join(' / ')} GSM Kraft Rolls
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -242,7 +241,9 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
             {summary.designTissueKg.toLocaleString('en-IN')} <span className="text-xs text-slate-500">KG</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">Design Decor &amp; 28 GSM Tissue Rolls</div>
+          <div className="mt-1 text-xs text-slate-500">
+            Design Decor &amp; {masterSettings.defaultTissueGsm} GSM Tissue Rolls
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-900 p-4 text-white shadow-xs">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
@@ -645,13 +646,18 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                             setNewMatForm({
                               ...newMatForm,
                               paperSubType: e.target.value as PaperRollSubType,
-                              gsm: e.target.value === 'tissue' ? 28 : 80,
+                              gsm:
+                                e.target.value === 'tissue'
+                                  ? masterSettings.defaultTissueGsm
+                                  : masterSettings.tissueOverlayGsmOptions.find((g) => g >= 70) || 80,
                             })
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                         >
                           <option value="design">Decorative Design Paper Roll</option>
-                          <option value="tissue">Tissue / Overlay Paper Roll</option>
+                          <option value="tissue">
+                            Tissue / Overlay Paper Roll ({masterSettings.defaultTissueGsm} GSM Default)
+                          </option>
                         </select>
                       </div>
                       {newMatForm.paperSubType === 'design' && (
@@ -718,21 +724,32 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
                         >
-                          {KRAFT_GSM_OPTIONS.map((g) => (
-                            <option key={g} value={g}>
-                              {g} GSM
-                            </option>
-                          ))}
+                          {Array.from(new Set([...masterSettings.kraftGsmOptions, newMatForm.gsm]))
+                            .sort((a, b) => a - b)
+                            .map((g) => (
+                              <option key={g} value={g}>
+                                {g} GSM
+                              </option>
+                            ))}
                         </select>
                       ) : (
-                        <input
-                          type="number"
+                        <select
                           value={newMatForm.gsm}
                           onChange={(e) =>
                             setNewMatForm({ ...newMatForm, gsm: Number(e.target.value) })
                           }
-                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-                        />
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs"
+                        >
+                          {Array.from(
+                            new Set([...masterSettings.tissueOverlayGsmOptions, newMatForm.gsm])
+                          )
+                            .sort((a, b) => a - b)
+                            .map((g) => (
+                              <option key={g} value={g}>
+                                {g} GSM{g === masterSettings.defaultTissueGsm ? ' (Default Tissue)' : ''}
+                              </option>
+                            ))}
+                        </select>
                       )}
                     </div>
                     <div>
@@ -766,7 +783,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                       }
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
-                      {FINISHES.map((f) => (
+                      {masterSettings.finishes.map((f) => (
                         <option key={f} value={f}>
                           {f}
                         </option>
@@ -882,7 +899,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                         >
-                          {DESIGN_CATEGORIES.map((c) => (
+                          {masterSettings.categories.map((c) => (
                             <option key={c} value={c}>
                               {c}
                             </option>

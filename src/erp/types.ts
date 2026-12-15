@@ -1,8 +1,8 @@
-export type LaminateThickness = '0.72mm' | '0.82mm' | '0.92mm';
+export type LaminateThickness = string;
 
-export type LaminateFinish = 'SF' | 'HG/SMT' | 'Structure';
+export type LaminateFinish = string;
 
-export type DesignCategory = 'Fabric' | 'Wooden' | 'Plain/Pastel Color' | 'Liner';
+export type DesignCategory = string;
 
 export type SheetGrade = 'A Grade' | 'B Super' | 'B Grade' | 'C Grade' | 'Bubble';
 
@@ -30,7 +30,8 @@ export type ModuleId =
   | 'tally_sync'
   | 'employees_hr'
   | 'reports_center'
-  | 'users_permissions';
+  | 'users_permissions'
+  | 'settings';
 
 export type ErpRoleCode =
   | 'super_admin'
@@ -60,7 +61,7 @@ export const ERP_ROLES_12: {
       'dashboard', 'purchase_mgmt', 'raw_materials', 'inventory_godowns', 'design_master',
       'production_workflow', 'resin_kitchen', 'impregnation_ac', 'hot_press', 'qr_traceability',
       'sorting_qc', 'warehouse', 'party_sales', 'wholesale_orders', 'tally_sync',
-      'employees_hr', 'reports_center', 'users_permissions',
+      'employees_hr', 'reports_center', 'users_permissions', 'settings',
     ],
   },
   {
@@ -70,7 +71,7 @@ export const ERP_ROLES_12: {
     defaultModules: [
       'dashboard', 'purchase_mgmt', 'raw_materials', 'inventory_godowns', 'design_master',
       'production_workflow', 'resin_kitchen', 'impregnation_ac', 'hot_press', 'qr_traceability',
-      'sorting_qc', 'warehouse', 'wholesale_orders', 'employees_hr', 'reports_center',
+      'sorting_qc', 'warehouse', 'wholesale_orders', 'employees_hr', 'reports_center', 'settings',
     ],
   },
   {
@@ -157,6 +158,7 @@ export const ALL_MODULES: { id: ModuleId; label: string; labelHi: string; descri
   { id: 'employees_hr', label: 'Employees & HR', labelHi: 'कर्मचारी व वेतन', description: 'Employee master, attendance, salary, shifts & performance' },
   { id: 'reports_center', label: 'Reports Center', labelHi: 'रिपोर्ट्स केंद्र', description: '13 enterprise reports with PDF & Excel/CSV export' },
   { id: 'users_permissions', label: 'Users, Roles & Audit', labelHi: 'यूज़र, रोल व ऑडिट', description: '12 roles RBAC, staff access, backup & audit logs' },
+  { id: 'settings', label: 'Settings & Master Config', labelHi: 'सेटिंग्स व मास्टर कंट्रोल', description: 'Manage categories, thicknesses, finishes, 28 GSM, backup & delete' },
 ];
 
 export const THICKNESSES: LaminateThickness[] = ['0.72mm', '0.82mm', '0.92mm'];
@@ -164,6 +166,7 @@ export const FINISHES: LaminateFinish[] = ['SF', 'HG/SMT', 'Structure'];
 export const DESIGN_CATEGORIES: DesignCategory[] = ['Fabric', 'Wooden', 'Plain/Pastel Color', 'Liner'];
 export const SHEET_GRADES: SheetGrade[] = ['A Grade', 'B Super', 'B Grade', 'C Grade', 'Bubble'];
 export const KRAFT_GSM_OPTIONS = [145, 155, 170];
+export const TISSUE_OVERLAY_GSM_OPTIONS = [24, 28, 30, 70, 80];
 export const DEFAULT_FOLDERS: string[] = [
   'Senzo Fab', 'Spinfab', 'Senzo Color', 'Spin Color', 'Swiss Color', 'Lutofab', 'Lam Craft', 'Liner',
 ];
@@ -174,10 +177,30 @@ export const WRAPPING_TYPES = [
   'Wooden Crate Packing',
   'Loose Rack Loading',
 ];
-export const BOM_KRAFT_PER_SHEET: Record<LaminateThickness, number> = {
+export const BOM_KRAFT_PER_SHEET: Record<string, number> = {
   '0.72mm': 3.5,
   '0.82mm': 4.5,
   '0.92mm': 5.5,
+};
+
+export interface ErpMasterSettings {
+  categories: string[];
+  thicknesses: string[];
+  finishes: string[];
+  kraftGsmOptions: number[];
+  tissueOverlayGsmOptions: number[];
+  defaultTissueGsm: number;
+  thicknessKraftBom: Record<string, number>;
+}
+
+export const DEFAULT_MASTER_SETTINGS: ErpMasterSettings = {
+  categories: [...DESIGN_CATEGORIES],
+  thicknesses: [...THICKNESSES],
+  finishes: [...FINISHES],
+  kraftGsmOptions: [...KRAFT_GSM_OPTIONS],
+  tissueOverlayGsmOptions: [...TISSUE_OVERLAY_GSM_OPTIONS],
+  defaultTissueGsm: 28,
+  thicknessKraftBom: { ...BOM_KRAFT_PER_SHEET },
 };
 
 // Module 1: Users & 12-Role RBAC
@@ -836,4 +859,5 @@ export interface ErpState {
   employees: EmployeeRecord[];
   attendance: AttendanceRecord[];
   auditLogs: AuditLogEntry[];
+  masterSettings?: ErpMasterSettings;
 }

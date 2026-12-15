@@ -37,7 +37,12 @@ const SHARD_KEYS: ShardKey[] = [
 function extractShard(state: ErpState, key: ShardKey): Record<string, unknown> {
   switch (key) {
     case 'master_users':
-      return { users: state.users, folders: state.folders, designs: state.designs };
+      return {
+        users: state.users,
+        folders: state.folders,
+        designs: state.designs,
+        masterSettings: state.masterSettings,
+      };
     case 'purchase_inventory':
       return {
         rawMaterials: state.rawMaterials,

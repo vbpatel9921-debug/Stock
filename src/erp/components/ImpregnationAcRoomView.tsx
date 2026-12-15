@@ -27,6 +27,7 @@ export const ImpregnationAcRoomView: React.FC<ImpregnationAcRoomViewProps> = ({
 }) => {
   const {
     state,
+    masterSettings,
     runImpregnationLineA,
     runImpregnationLineB,
     logClimateCheck,
@@ -196,7 +197,7 @@ export const ImpregnationAcRoomView: React.FC<ImpregnationAcRoomViewProps> = ({
           : firstRoll?.folder || activeDesigns[0]?.folder || prev.folder,
       designCode:
         nextType === 'tissue'
-          ? 'OVL-28'
+          ? `OVL-${masterSettings.defaultTissueGsm}`
           : firstRoll?.designCode || activeDesigns[0]?.designCode || prev.designCode,
       acBatchId: `ACR-${code}-${String(state.acRoomBatches.length + 1).padStart(2, '0')}`,
       rackLocation:
@@ -515,7 +516,9 @@ export const ImpregnationAcRoomView: React.FC<ImpregnationAcRoomViewProps> = ({
             {ledgerMetrics.acTotalTissue.toLocaleString('en-IN')}{' '}
             <span className="text-xs text-slate-500">Sh</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">28 GSM wear-resistant overlay</div>
+          <div className="mt-1 text-xs text-slate-500">
+            {masterSettings.defaultTissueGsm} GSM wear-resistant overlay
+          </div>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-white shadow-xs">
