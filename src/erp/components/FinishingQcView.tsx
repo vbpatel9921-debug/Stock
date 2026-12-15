@@ -56,9 +56,6 @@ export const FinishingQcView: React.FC<FinishingQcViewProps> = ({
   );
 
   const openSortingModal = (batch: PressBatch) => {
-    const linkedDesign = state.designs.find(
-      (d) => d.designCode.toUpperCase() === batch.designCode.toUpperCase()
-    );
     const defaultA = Math.max(0, Math.round(batch.sheetsProduced * 0.9));
     const defaultBSuper = Math.max(0, Math.round(batch.sheetsProduced * 0.05));
     const defaultB = Math.max(0, Math.round(batch.sheetsProduced * 0.02));
@@ -82,7 +79,7 @@ export const FinishingQcView: React.FC<FinishingQcViewProps> = ({
       flexibilityTest: 'Pass',
       inspector: operatorName,
       rackLocation: 'Godown Bay A-02',
-      standardRate: linkedDesign?.standardRate || 620,
+      standardRate: 0,
       defectNotes: '',
     });
   };
@@ -498,7 +495,7 @@ export const FinishingQcView: React.FC<FinishingQcViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Micrometer (mm)
@@ -539,19 +536,6 @@ export const FinishingQcView: React.FC<FinishingQcViewProps> = ({
                     value={form.rackLocation}
                     onChange={(e) => setForm({ ...form, rackLocation: e.target.value })}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Base A-Grade Rate (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={100}
-                    required
-                    value={form.standardRate}
-                    onChange={(e) => setForm({ ...form, standardRate: Number(e.target.value) })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
                   />
                 </div>
               </div>

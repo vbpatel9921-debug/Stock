@@ -16,18 +16,19 @@ import {
   SHEET_GRADES,
   THICKNESSES,
   WRAPPING_TYPES,
+  type DispatchStage9,
   type LaminateFinish,
   type LaminateThickness,
   type OrderStage,
   type SheetGrade,
   type WholesaleOrder,
 } from '../types';
+import { DISPATCH_STAGES_9 } from '../i18n';
 import type { ErpStore } from '../useErpStore';
 import {
   daysBetween,
   downloadCsv,
   formatDateShort,
-  formatInr,
   generateWhatsAppOrderText,
 } from '../exportUtils';
 
@@ -52,8 +53,15 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
   operatorName,
   onNotify,
 }) => {
-  const { state, createWholesaleOrder, pickAndWrapOrder, finalDispatchOrder } = store;
+  const {
+    state,
+    createWholesaleOrder,
+    pickAndWrapOrder,
+    finalDispatchOrder,
+    advanceOrderDispatchStage9,
+  } = store;
   const today = new Date().toISOString().slice(0, 10);
+  const [linkQrByOrder, setLinkQrByOrder] = useState<Record<string, string>>({});
 
   const [stageTab, setStageTab] = useState<'ALL' | OrderStage>('ALL');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -70,9 +78,9 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
     date: today,
     folder: state.folders[0]?.name || 'Senzo Fab',
     wrappingType: WRAPPING_TYPES[0],
-    gstPercent: 18,
+    gstPercent: 0,
     transportName: 'VRL Logistics',
-    transportCharge: 3000,
+    transportCharge: 0,
     notes: '',
     items: [
       {
@@ -82,7 +90,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
         finish: firstWh?.finish || ('SF' as LaminateFinish),
         grade: 'A Grade' as SheetGrade,
         quantity: 60,
-        rate: firstWh?.standardRate || 685,
+        rate: 0,
       },
     ] as DraftLineItem[],
   });
@@ -116,15 +124,10 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
     [state.orders, stageTab]
   );
 
-  const draftTotals = useMemo(() => {
-    const subtotal = orderForm.items.reduce(
-      (sum, i) => sum + (Number(i.quantity) || 0) * (Number(i.rate) || 0),
-      0
-    );
-    const gstAmount = (subtotal * (Number(orderForm.gstPercent) || 0)) / 100;
-    const grandTotal = subtotal + gstAmount + (Number(orderForm.transportCharge) || 0);
-    return { subtotal, gstAmount, grandTotal };
-  }, [orderForm.items, orderForm.gstPercent, orderForm.transportCharge]);
+  const draftTotalSheets = useMemo(
+    () => orderForm.items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0),
+    [orderForm.items]
+  );
 
   const handleCopyWhatsApp = async (order: WholesaleOrder) => {
     const text = generateWhatsAppOrderText(order);
@@ -189,7 +192,6 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
         'Reference',
         'Folder / Brand',
         'Total Sheets',
-        'Grand Total (INR)',
         'Stage',
         'Bundles',
         'Wrapping Date',
@@ -204,7 +206,6 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
         o.referenceName,
         o.folder,
         o.items.reduce((s, i) => s + i.quantity, 0),
-        o.grandTotal,
         o.status,
         o.bundlesCount || '',
         o.wrappingDate || '',
@@ -397,9 +398,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                       <th className="px-3.5 py-2">Design Code &amp; Name</th>
                       <th className="px-3.5 py-2">Finish</th>
                       <th className="px-3.5 py-2">Grade</th>
-                      <th className="px-3.5 py-2 text-right">Qty</th>
-                      <th className="px-3.5 py-2 text-right">Rate</th>
-                      <th className="px-3.5 py-2 text-right">Amount</th>
+                      <th className="px-3.5 py-2 text-right">Qty (Sheets)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -411,17 +410,105 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                         </td>
                         <td className="px-3.5 py-2">{item.finish}</td>
                         <td className="px-3.5 py-2 font-semibold text-emerald-700">{item.grade}</td>
-                        <td className="px-3.5 py-2 text-right font-mono font-bold">
-                          {item.quantity}
-                        </td>
-                        <td className="px-3.5 py-2 text-right font-mono">{formatInr(item.rate)}</td>
                         <td className="px-3.5 py-2 text-right font-mono font-bold text-slate-900">
-                          {formatInr(item.amount)}
+                          {item.quantity} Sh
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              {/* 9-Stage Dispatch Workflow & Load/Bundle QR Traceability Bar */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold uppercase tracking-wider text-slate-500">
+                    9-Stage Dispatch:
+                  </span>
+                  <select
+                    value={
+                      order.dispatchStage9 ||
+                      (order.status === 'Dispatched'
+                        ? 'Dispatched'
+                        : order.status === 'Order Ready'
+                        ? 'Ready to Dispatch'
+                        : 'Order Received')
+                    }
+                    onChange={(e) => {
+                      const nextStage = e.target.value as DispatchStage9;
+                      const res = advanceOrderDispatchStage9(order.id, nextStage);
+                      onNotify(
+                        res.ok ? res.message || 'Stage updated.' : res.error || 'Update failed.',
+                        res.ok ? 'success' : 'error'
+                      );
+                    }}
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900"
+                  >
+                    {DISPATCH_STAGES_9.map((st) => (
+                      <option key={st.key} value={st.key}>
+                        {st.hi} ({st.en})
+                      </option>
+                    ))}
+                  </select>
+                  {order.linkedBundleNos && order.linkedBundleNos.length > 0 && (
+                    <span className="font-mono text-[11px] font-semibold text-emerald-800">
+                      Bundles: {order.linkedBundleNos.join(', ')}
+                    </span>
+                  )}
+                  {order.linkedLoadQrIds && order.linkedLoadQrIds.length > 0 && (
+                    <span className="font-mono text-[11px] font-semibold text-amber-800">
+                      Loads: {order.linkedLoadQrIds.join(', ')}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={linkQrByOrder[order.id] || ''}
+                    onChange={(e) =>
+                      setLinkQrByOrder((prev) => ({ ...prev, [order.id]: e.target.value }))
+                    }
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] text-slate-700"
+                  >
+                    <option value="">Link Bundle / Load QR…</option>
+                    {state.bundles.map((b) => (
+                      <option key={b.id} value={`B:${b.bundleNo}`}>
+                        Bundle: {b.bundleNo} ({b.designCode} · {b.bundleQty - b.dispatchedQty} sh)
+                      </option>
+                    ))}
+                    {state.qrStickers.slice(0, 20).map((s) => (
+                      <option key={s.id} value={`L:${s.loadQrId || s.token}`}>
+                        Load: {s.loadQrId || s.token} ({s.designCode})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = linkQrByOrder[order.id];
+                      if (!val) return;
+                      const isBundle = val.startsWith('B:');
+                      const code = val.slice(2);
+                      const targetStage: DispatchStage9 =
+                        order.dispatchStage9 ||
+                        (order.status === 'Dispatched' ? 'Dispatched' : 'Packing Completed');
+                      const res = advanceOrderDispatchStage9(
+                        order.id,
+                        targetStage,
+                        !isBundle ? code : undefined,
+                        isBundle ? code : undefined
+                      );
+                      setLinkQrByOrder((prev) => ({ ...prev, [order.id]: '' }));
+                      onNotify(
+                        res.ok ? `Linked ${code} to ${order.orderNo}.` : res.error || 'Failed.',
+                        res.ok ? 'success' : 'error'
+                      );
+                    }}
+                    className="rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    Link QR
+                  </button>
+                </div>
               </div>
 
               {/* Footer Summary */}
@@ -444,10 +531,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                   )}
                 </div>
                 <div className="font-mono text-sm font-extrabold text-slate-950">
-                  Grand Total: {formatInr(order.grandTotal)}{' '}
-                  <span className="text-[11px] font-normal text-slate-500">
-                    (incl. {order.gstPercent}% GST + Freight)
-                  </span>
+                  Total Quantity: {totalSheets.toLocaleString('en-IN')} Sheets
                 </div>
               </div>
             </div>
@@ -536,7 +620,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                             finish: 'SF',
                             grade: 'A Grade',
                             quantity: 50,
-                            rate: state.designs[0]?.standardRate || 620,
+                            rate: 0,
                           },
                         ],
                       }))
@@ -580,7 +664,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                                     thickness: thick as LaminateThickness,
                                     finish: fin as LaminateFinish,
                                     grade: grd as SheetGrade,
-                                    rate: wh?.standardRate || row.rate,
+                                    rate: 0,
                                   }
                                 : row
                             ),
@@ -674,9 +758,9 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                         ))}
                       </select>
                     </div>
-                    <div className="sm:col-span-1">
+                    <div className="sm:col-span-2">
                       <label className="block text-[10px] font-bold uppercase text-slate-400">
-                        Qty
+                        Qty (Sheets)
                       </label>
                       <input
                         type="number"
@@ -686,30 +770,11 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                           setOrderForm((prev) => ({
                             ...prev,
                             items: prev.items.map((row, rIdx) =>
-                              rIdx === idx ? { ...row, quantity: Number(e.target.value) } : row
+                              rIdx === idx ? { ...row, quantity: Number(e.target.value), rate: 0 } : row
                             ),
                           }))
                         }
                         className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 font-mono text-xs font-bold"
-                      />
-                    </div>
-                    <div className="sm:col-span-1">
-                      <label className="block text-[10px] font-bold uppercase text-slate-400">
-                        Rate
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={item.rate}
-                        onChange={(e) =>
-                          setOrderForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((row, rIdx) =>
-                              rIdx === idx ? { ...row, rate: Number(e.target.value) } : row
-                            ),
-                          }))
-                        }
-                        className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 font-mono text-xs"
                       />
                     </div>
                     <div className="flex items-end justify-end sm:col-span-1">
@@ -733,7 +798,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
               </div>
 
               {/* Footer Fields */}
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Folder / Brand
@@ -750,7 +815,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Wrapping Type
                   </label>
@@ -767,34 +832,6 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">GST %</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={28}
-                    value={orderForm.gstPercent}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, gstPercent: Number(e.target.value) })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">Freight (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={orderForm.transportCharge}
-                    onChange={(e) =>
-                      setOrderForm({ ...orderForm, transportCharge: Number(e.target.value) })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
                   <label className="block text-xs font-semibold text-slate-700">
                     Transport Name
                   </label>
@@ -805,14 +842,15 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
-                <div className="flex items-end justify-between rounded-xl bg-slate-900 px-4 py-3 text-white">
-                  <div className="text-xs text-slate-300">
-                    Subtotal: {formatInr(draftTotals.subtotal)} + GST:{' '}
-                    {formatInr(draftTotals.gstAmount)}
-                  </div>
-                  <div className="font-mono text-base font-extrabold text-amber-400">
-                    {formatInr(draftTotals.grandTotal)}
-                  </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 px-4 py-3 text-white">
+                <div className="text-xs text-slate-300">
+                  {orderForm.items.length} Line Item{orderForm.items.length === 1 ? '' : 's'} ·{' '}
+                  {orderForm.wrappingType}
+                </div>
+                <div className="font-mono text-base font-extrabold text-amber-400">
+                  Total: {draftTotalSheets.toLocaleString('en-IN')} Sheets
                 </div>
               </div>
 
@@ -1081,8 +1119,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                     <th className="border border-slate-300 px-2.5 py-1.5 text-left">Design</th>
                     <th className="border border-slate-300 px-2.5 py-1.5 text-left">Spec</th>
                     <th className="border border-slate-300 px-2.5 py-1.5 text-left">Grade</th>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-right">Qty</th>
-                    <th className="border border-slate-300 px-2.5 py-1.5 text-right">Amount</th>
+                    <th className="border border-slate-300 px-2.5 py-1.5 text-right">Qty (Sheets)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1096,10 +1133,7 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                       </td>
                       <td className="border border-slate-300 px-2.5 py-1.5">{item.grade}</td>
                       <td className="border border-slate-300 px-2.5 py-1.5 text-right font-mono font-bold">
-                        {item.quantity}
-                      </td>
-                      <td className="border border-slate-300 px-2.5 py-1.5 text-right font-mono">
-                        {formatInr(item.amount)}
+                        {item.quantity} Sh
                       </td>
                     </tr>
                   ))}
@@ -1111,7 +1145,8 @@ export const WholesaleOrdersView: React.FC<WholesaleOrdersViewProps> = ({
                   Packed Bundles: <strong>{challanOrder.bundlesCount}</strong> ({challanOrder.wrappingType})
                 </div>
                 <div className="font-mono text-sm font-extrabold">
-                  Grand Total: {formatInr(challanOrder.grandTotal)}
+                  Total Sheets:{' '}
+                  {challanOrder.items.reduce((s, i) => s + i.quantity, 0).toLocaleString('en-IN')} Sh
                 </div>
               </div>
             </div>

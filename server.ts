@@ -1,14 +1,159 @@
 import 'dotenv/config';
-import express from 'express';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 
+import {
+  buildTallyVoucherXml,
+  verifyTallyXmlResponse,
+  type TallyVoucherPayload,
+} from './tally-connector/somya-tally-bridge.ts';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const LIVE_APP_URL = (process.env.APP_URL || 'https://erp.somyatouchlaminate.com').replace(/\/+$/, '');
 const AI_MODEL = 'gemini-4-hydrogen';
+
+function loadFirebaseProjectId(): string {
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: string };
+    return parsed.projectId || process.env.FIREBASE_PROJECT_ID || '';
+  } catch {
+    return process.env.FIREBASE_PROJECT_ID || '';
+  }
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function getFirebasePublicCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedCerts && cachedCerts.expiresAt > now) {
+    return cachedCerts.certs;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch Firebase public keys (${resp.status})`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+  cachedCerts = { certs, expiresAt: now + Math.max(60, maxAgeSec) * 1000 };
+  return certs;
+}
+
+interface VerifiedFirebaseUser {
+  uid: string;
+  email: string;
+  signInProvider: string;
+}
+
+interface AuthenticatedRequest extends Request {
+  firebaseUser?: VerifiedFirebaseUser;
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseUser> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed Firebase ID token.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new Error('Unsupported token signing algorithm.');
+  }
+
+  const certs = await getFirebasePublicCerts();
+  const cert = certs[header.kid];
+  if (!cert) {
+    throw new Error('Unknown Firebase token key ID.');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const signature = Buffer.from(sigB64, 'base64url');
+  if (!verifier.verify(cert, signature)) {
+    throw new Error('Invalid Firebase ID token signature.');
+  }
+
+  const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    firebase?: { sign_in_provider?: string };
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (FIREBASE_PROJECT_ID) {
+    if (payload.aud !== FIREBASE_PROJECT_ID) {
+      throw new Error('Firebase token audience mismatch.');
+    }
+    if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) {
+      throw new Error('Firebase token issuer mismatch.');
+    }
+  }
+  if (!payload.sub || typeof payload.sub !== 'string') {
+    throw new Error('Firebase token missing subject.');
+  }
+  if (!payload.exp || payload.exp <= nowSec) {
+    throw new Error('Firebase ID token has expired. Please sign in again.');
+  }
+  if (payload.iat && payload.iat > nowSec + 300) {
+    throw new Error('Firebase ID token issued-at time is invalid.');
+  }
+
+  const signInProvider = payload.firebase?.sign_in_provider || 'password';
+  if (signInProvider === 'anonymous') {
+    throw new Error('Anonymous access is not permitted.');
+  }
+
+  // Email/Password users manually managed in Firebase Console get full access (no email_verified gate)
+  return {
+    uid: payload.sub,
+    email: payload.email || '',
+    signInProvider,
+  };
+}
+
+async function requireFirebaseAuth(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required. Please sign in with Email & Password.' });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    res.status(401).json({ error: 'Missing Firebase ID token.' });
+    return;
+  }
+  try {
+    req.firebaseUser = await verifyFirebaseIdToken(token);
+    next();
+  } catch (err) {
+    res.status(401).json({ error: getErrorMessage(err) });
+  }
+}
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -32,14 +177,119 @@ function getErrorMessage(err: unknown): string {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
+  const allowedOrigins = new Set([
+    LIVE_APP_URL,
+    'https://erp.somyatouchlaminate.com',
+    'http://localhost:3000',
+  ]);
+
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      erp: 'SOMYA TOUCH ERP',
+      company: 'Somya Touch Laminate Pvt. Ltd.',
+      location: 'Morbi, Gujarat, India',
+      liveUrl: LIVE_APP_URL,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // SOMYA TOUCH ERP — TallyPrime XML Voucher Generator (validates & escapes XML safely)
+  app.post('/api/tally/build-xml', requireFirebaseAuth, (req, res) => {
+    try {
+      const body = req.body as Partial<TallyVoucherPayload>;
+      const allowedTypes = ['Sales', 'Purchase', 'Receipt', 'Payment', 'Credit Note', 'Debit Note'];
+      if (!body.voucherType || !allowedTypes.includes(body.voucherType)) {
+        res.status(400).json({ error: 'Valid Tally voucherType is required.' });
+        return;
+      }
+      if (!body.voucherNo || !body.partyLedgerName || !body.counterLedgerName) {
+        res.status(400).json({ error: 'voucherNo, partyLedgerName, and counterLedgerName are required.' });
+        return;
+      }
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'Amount must be a positive number.' });
+        return;
+      }
+      const dateYyyymmdd =
+        typeof body.dateYyyymmdd === 'string' && /^\d{8}$/.test(body.dateYyyymmdd)
+          ? body.dateYyyymmdd
+          : new Date().toISOString().slice(0, 10).replace(/-/g, '');
+
+      const xml = buildTallyVoucherXml({
+        idempotencyKey: String(body.idempotencyKey || `ST-${body.voucherNo}`),
+        voucherType: body.voucherType as TallyVoucherPayload['voucherType'],
+        voucherNo: String(body.voucherNo),
+        dateYyyymmdd,
+        partyLedgerName: String(body.partyLedgerName),
+        counterLedgerName: String(body.counterLedgerName),
+        amount,
+        gstAmount: Number(body.gstAmount || 0),
+        cgstLedger: body.cgstLedger ? String(body.cgstLedger) : undefined,
+        sgstLedger: body.sgstLedger ? String(body.sgstLedger) : undefined,
+        narration: String(body.narration || `Somya Touch ERP Voucher ${body.voucherNo}`),
+        companyName: body.companyName ? String(body.companyName) : 'Somya Touch Laminate Pvt. Ltd.',
+      });
+
+      res.json({ ok: true, xml, voucherNo: body.voucherNo, idempotencyKey: body.idempotencyKey });
+    } catch (err) {
+      res.status(500).json({ error: getErrorMessage(err) });
+    }
+  });
+
+  // SOMYA TOUCH ERP — Strict TallyPrime XML Response Verifier
+  app.post('/api/tally/verify-response', requireFirebaseAuth, (req, res) => {
+    try {
+      const { responseXml } = req.body ?? {};
+      if (typeof responseXml !== 'string' || responseXml.trim().length < 5) {
+        res.status(400).json({ error: 'Raw TallyPrime XML response string is required.' });
+        return;
+      }
+      const verification = verifyTallyXmlResponse(responseXml);
+      res.json({ ok: true, ...verification });
+    } catch (err) {
+      res.status(500).json({ error: getErrorMessage(err) });
+    }
+  });
+
+  // ERP Metadata Endpoint
+  app.get('/api/erp/info', (_req, res) => {
+    res.json({
+      name: 'SOMYA TOUCH ERP',
+      company: 'Somya Touch Laminate Pvt. Ltd.',
+      location: 'Morbi, Gujarat, India',
+      liveUrl: LIVE_APP_URL,
+      defaultLanguage: 'hi',
+      qrLabelDimensionsMm: { width: 50, height: 25 },
+      productionStepsCount: 13,
+      dispatchStagesCount: 9,
+      rolesCount: 12,
+      godownsCount: 4,
+      prismaTablesCount: 30,
+    });
   });
 
   // 1. AI Warehouse Stock & Production Advisor
-  app.post('/api/ai/stock-insights', async (req, res) => {
+  app.post('/api/ai/stock-insights', requireFirebaseAuth, async (req, res) => {
     try {
       const { stockItems, issueOrders, readyBatches, dispatches } = req.body ?? {};
       if (!Array.isArray(stockItems)) {
@@ -138,7 +388,7 @@ async function startServer() {
   });
 
   // 2. AI Quick Order Parser (English / Hinglish dealer message -> structured Issue Order)
-  app.post('/api/ai/parse-order', async (req, res) => {
+  app.post('/api/ai/parse-order', requireFirebaseAuth, async (req, res) => {
     try {
       const { orderText, catalog } = req.body ?? {};
       if (typeof orderText !== 'string' || orderText.trim().length < 3) {
@@ -196,7 +446,7 @@ async function startServer() {
   });
 
   // 3. AI Warehouse Copilot Q&A
-  app.post('/api/ai/assistant', async (req, res) => {
+  app.post('/api/ai/assistant', requireFirebaseAuth, async (req, res) => {
     try {
       const { question, context } = req.body ?? {};
       if (typeof question !== 'string' || question.trim().length < 2) {
@@ -294,7 +544,7 @@ export class ErrorOverlay {}
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`LamiTrack server running on http://0.0.0.0:${PORT}`);
+    console.log(`SOMYA TOUCH ERP server running on http://0.0.0.0:${PORT} (Live URL: ${LIVE_APP_URL})`);
   });
 }
 

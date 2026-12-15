@@ -9,8 +9,15 @@ service cloud.firestore {
     }
 
     // Core Security Primitives (Single-Company Somya Touch Laminate Pvt. Ltd.)
+    // Public registration is disabled; all Email & Password accounts are managed manually by Admin in Firebase Console.
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isPasswordUser() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'password';
     }
 
     function isOwner(uid) {
@@ -19,8 +26,8 @@ service cloud.firestore {
 
     function isOwnerAdmin() {
       return isSignedIn() &&
-        request.auth.token.email_verified == true &&
-        request.auth.token.email == 'vbpatel9921@gmail.com';
+        request.auth.token.email == 'vbpatel9921@gmail.com' &&
+        (request.auth.token.email_verified == true || isPasswordUser());
     }
 
     function isActiveTeamMember() {
@@ -31,6 +38,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isOwnerAdmin() ||
+        isPasswordUser() ||
         (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
         (isActiveTeamMember() && get(/databases/$(database)/documents/teamMembers/$(request.auth.uid)).data.role == 'admin');
     }
@@ -787,6 +795,164 @@ service cloud.firestore {
           ])
         );
       allow delete: if isOrderManager() && isValidId(entryId);
+    }
+
+    // SOMYA TOUCH ERP — Enterprise Cloud State Shards & Immutable Compliance Collections
+    function isValidErpShard(data) {
+      return data.keys().hasAll([
+          'ownerId', 'shardKey', 'payloadJson', 'updatedBy', 'schemaVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'shardKey', 'payloadJson', 'updatedBy', 'schemaVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.shardKey in [
+          'master_users', 'purchase_inventory', 'production_press',
+          'qr_bundles', 'sales_dispatch', 'tally_hr'
+        ] &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 900000 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120 &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidErpProductionEvent(data) {
+      return data.keys().hasAll([
+          'ownerId', 'loadId', 'eventType', 'department', 'actorName', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'loadId', 'eventType', 'department', 'actorName', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.loadId is string && data.loadId.size() >= 1 && data.loadId.size() <= 80 &&
+        data.eventType in [
+          'STEP_CHANGE', 'HOLD', 'RESUME', 'TRANSFER', 'APPROVED',
+          'QC_PASS', 'PACKING', 'DISPATCH', 'AUTHORIZED_CORRECTION', 'QR_GENERATED'
+        ] &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 600 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidErpQrScanLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'qrId', 'scanSource', 'scannerName', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'qrId', 'scanSource', 'scannerName', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.qrId is string && data.qrId.size() >= 2 && data.qrId.size() <= 120 &&
+        data.scanSource in ['CAMERA', 'MANUAL_SEARCH', 'DISPATCH_SCAN'] &&
+        data.scannerName is string && data.scannerName.size() >= 1 && data.scannerName.size() <= 100 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidErpTallySyncLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'idempotencyKey', 'voucherType', 'referenceNo',
+          'approvedBy', 'amount', 'status', 'summary', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'idempotencyKey', 'voucherType', 'referenceNo',
+          'approvedBy', 'amount', 'status', 'summary', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 3 && data.idempotencyKey.size() <= 100 &&
+        data.voucherType in ['Sales', 'Purchase', 'Receipt', 'Payment', 'Credit Note', 'Debit Note'] &&
+        data.referenceNo is string && data.referenceNo.size() >= 1 && data.referenceNo.size() <= 60 &&
+        data.approvedBy is string && data.approvedBy.size() >= 1 && data.approvedBy.size() <= 100 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        data.status in ['QUEUED', 'SYNCED_VERIFIED', 'FAILED', 'RETRYING'] &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidErpAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'actorName', 'actorRole', 'moduleKey', 'action', 'entityRef', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'actorName', 'actorRole', 'moduleKey', 'action', 'entityRef', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 80 &&
+        data.moduleKey is string && data.moduleKey.size() >= 1 && data.moduleKey.size() <= 60 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.entityRef is string && data.entityRef.size() <= 100 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 600 &&
+        data.createdAt is timestamp;
+    }
+
+    match /erpStateShards/{shardId} {
+      allow get: if isValidId(shardId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(shardId) &&
+        isValidErpShard(incoming()) &&
+        incoming().shardKey == shardId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(shardId) &&
+        isValidErpShard(incoming()) &&
+        incoming().shardKey == existing().shardKey &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'payloadJson', 'updatedBy', 'schemaVersion', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(shardId);
+    }
+
+    match /erpProductionEvents/{eventId} {
+      allow get: if isValidId(eventId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(eventId) &&
+        isValidErpProductionEvent(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /erpQrScanLogs/{logId} {
+      allow get: if isValidId(logId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(logId) &&
+        isValidErpQrScanLog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /erpTallySyncLogs/{logId} {
+      allow get: if isValidId(logId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(logId) &&
+        isValidErpTallySyncLog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /erpAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(logId) &&
+        isValidErpAuditLog(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

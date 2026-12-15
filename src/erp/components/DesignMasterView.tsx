@@ -166,7 +166,6 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
         'Available Finishes',
         'Tissue Required',
         'Status',
-        'Standard Rate (INR)',
       ],
       filteredDesigns.map((d) => [
         d.designCode,
@@ -177,7 +176,6 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
         d.availableFinishes.join(' / '),
         d.tissueRequired ? 'Yes' : 'No',
         d.status,
-        d.standardRate || 0,
       ])
     );
   };
@@ -537,40 +535,25 @@ export const DesignMasterView: React.FC<DesignMasterViewProps> = ({ store, onNot
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">Category</label>
-                  <select
-                    value={designForm.category}
-                    onChange={(e) =>
-                      setDesignForm({
-                        ...designForm,
-                        category: e.target.value as DesignCategory,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  >
-                    {DESIGN_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Wholesale Base Rate (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={designForm.standardRate}
-                    onChange={(e) =>
-                      setDesignForm({ ...designForm, standardRate: Number(e.target.value) })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Category</label>
+                <select
+                  value={designForm.category}
+                  onChange={(e) =>
+                    setDesignForm({
+                      ...designForm,
+                      category: e.target.value as DesignCategory,
+                      standardRate: 0,
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  {DESIGN_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>

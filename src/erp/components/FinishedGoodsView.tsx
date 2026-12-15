@@ -9,7 +9,7 @@ import {
   type LaminateThickness,
   type SheetGrade,
 } from '../types';
-import { downloadCsv, formatDateShort, formatInr } from '../exportUtils';
+import { downloadCsv, formatDateShort } from '../exportUtils';
 
 interface FinishedGoodsViewProps {
   state: ErpState;
@@ -26,17 +26,17 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
   const totals = useMemo(() => {
     let godownLoose = 0;
     let orderReady = 0;
-    let valuation = 0;
+    let lowStockSkus = 0;
     for (const item of state.warehouseStock) {
       godownLoose += item.godownLooseSheets;
       orderReady += item.orderReadySheets;
-      valuation += (item.godownLooseSheets + item.orderReadySheets) * item.standardRate;
+      if (item.godownLooseSheets <= item.reorderLevel) lowStockSkus += 1;
     }
     return {
       godownLoose,
       orderReady,
       totalPhysical: godownLoose + orderReady,
-      valuation,
+      lowStockSkus,
     };
   }, [state.warehouseStock]);
 
@@ -89,8 +89,6 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
         'Godown Loose Stock',
         'Order Ready Stock (Wrapped)',
         'Total Physical Stock',
-        'Rate (INR)',
-        'Physical Valuation (INR)',
         'Rack Location',
       ],
       filtered.map((w) => {
@@ -105,8 +103,6 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
           w.godownLooseSheets,
           w.orderReadySheets,
           phys,
-          w.standardRate,
-          phys * w.standardRate,
           w.rackLocation,
         ];
       })
@@ -180,12 +176,15 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Total Physical Valuation
+            Active Godown SKUs
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-slate-900">
-            {formatInr(totals.valuation)}
+            {state.warehouseStock.length}{' '}
+            <span className="text-xs font-medium text-slate-500">SKUs</span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">Across {state.warehouseStock.length} SKUs</div>
+          <div className="mt-1 text-xs text-slate-500">
+            {totals.lowStockSkus} below reorder level
+          </div>
         </div>
       </div>
 
@@ -278,7 +277,6 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
                 <th className="px-4 py-3 text-right">Godown Loose</th>
                 <th className="px-4 py-3 text-right text-amber-700">Order Ready (Wrapped)</th>
                 <th className="px-4 py-3 text-right text-slate-900">Total Physical</th>
-                <th className="px-4 py-3 text-right">Rate / Value</th>
                 <th className="px-5 py-3 text-right">Bay / Status</th>
               </tr>
             </thead>
@@ -323,12 +321,6 @@ export const FinishedGoodsView: React.FC<FinishedGoodsViewProps> = ({ state }) =
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono font-extrabold text-slate-950">
                       {totalPhys.toLocaleString('en-IN')}
-                    </td>
-                    <td className="px-4 py-3.5 text-right font-mono text-xs">
-                      <div className="font-semibold text-slate-900">
-                        {formatInr(totalPhys * item.standardRate)}
-                      </div>
-                      <div className="text-slate-500">@{formatInr(item.standardRate)}/sh</div>
                     </td>
                     <td className="px-5 py-3.5 text-right text-xs">
                       <div className="font-medium text-slate-700">{item.rackLocation}</div>

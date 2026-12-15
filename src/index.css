@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -20,6 +20,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.thermal-50x25 {
+  width: 50mm;
+  height: 25mm;
+  box-sizing: border-box;
 }
 
 /* Print Stylesheet for Crisp Barcode Sticker Sheets & Delivery Challans */

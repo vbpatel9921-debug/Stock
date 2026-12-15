@@ -1253,6 +1253,83 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ErpStateShard": {
+      "title": "ErpStateShard",
+      "description": "Domain-sharded JSON snapshot of SOMYA TOUCH ERP operational state synchronized to Firestore.",
+      "type": "object",
+      "properties": {
+        "shardKey": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 700000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shardKey", "payloadJson", "updatedBy", "updatedAt"]
+    },
+    "ErpProductionEvent": {
+      "title": "ErpProductionEvent",
+      "description": "Strictly immutable (append-only) manufacturing lifecycle or authorized correction event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timestamp": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "eventType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "entityRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "isCorrection": { "type": "boolean" },
+        "correctionReason": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["id", "timestamp", "eventType", "entityRef", "department", "actorName", "summary"]
+    },
+    "ErpQrScanLog": {
+      "title": "ErpQrScanLog",
+      "description": "Strictly immutable QR scan audit entry for Load QRs and Bundle QRs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timestamp": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "qrCodeValue": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "qrKind": { "type": "string", "enum": ["Load QR", "Bundle QR"] },
+        "scannedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "result": { "type": "string", "enum": ["Matched", "Unknown"] }
+      },
+      "required": ["id", "timestamp", "qrCodeValue", "qrKind", "scannedBy", "department", "action", "result"]
+    },
+    "ErpTallySyncLog": {
+      "title": "ErpTallySyncLog",
+      "description": "Strictly immutable TallyPrime XML verification log recording CREATED/ALTERED/ERRORS counts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "voucherType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "voucherNo": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "status": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "createdCount": { "type": "number" },
+        "alteredCount": { "type": "number" },
+        "errorsCount": { "type": "number" },
+        "verifiedAt": { "type": "string", "minLength": 10, "maxLength": 40 }
+      },
+      "required": ["id", "voucherType", "voucherNo", "status", "verifiedAt"]
+    },
+    "ErpAuditLog": {
+      "title": "ErpAuditLog",
+      "description": "Strictly immutable system-wide audit trail across all ERP modules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "timestamp": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "module": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 }
+      },
+      "required": ["id", "timestamp", "actorName", "actorRole", "module", "action", "entityRef", "details"]
     }
   },
   "firestore": {
@@ -1307,6 +1384,26 @@
     "/stockAccounts/{entryId}": {
       "schema": { "$ref": "#/entities/StockAccountEntry" },
       "description": "A/C Stock vouchers for supplier purchase bills, payments, expenses, and stock valuation accounts."
+    },
+    "/erpStateShards/{shardId}": {
+      "schema": { "$ref": "#/entities/ErpStateShard" },
+      "description": "Domain-sharded SOMYA TOUCH ERP synchronized state documents."
+    },
+    "/erpProductionEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ErpProductionEvent" },
+      "description": "Immutable append-only production lifecycle and authorized correction audit events."
+    },
+    "/erpQrScanLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ErpQrScanLog" },
+      "description": "Immutable append-only QR scan lookup and verification logs."
+    },
+    "/erpTallySyncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ErpTallySyncLog" },
+      "description": "Immutable append-only TallyPrime XML verification receipts."
+    },
+    "/erpAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ErpAuditLog" },
+      "description": "Immutable append-only administrative and operational audit logs."
     }
   }
 }

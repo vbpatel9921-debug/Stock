@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ErpState } from '../types';
-import { formatDateShort, formatInr } from '../exportUtils';
+import { formatDateShort } from '../exportUtils';
 
 interface QrTraceabilityModalProps {
   isOpen: boolean;
@@ -100,10 +100,39 @@ export const QrTraceabilityModal: React.FC<QrTraceabilityModalProps> = ({
   };
 
   const decoded = useMemo(() => {
-    const normalized = activeToken.trim().toUpperCase();
-    if (!normalized) return null;
+    const rawInput = activeToken.trim();
+    if (!rawInput) return null;
 
-    const sticker = state.qrStickers.find((s) => s.token.toUpperCase() === normalized);
+    // Extract code from full live QR URLs (e.g. https://erp.somyatouchlaminate.com/trace/ST-P01-261215-001 or /bundle/BND-...)
+    let normalized = rawInput.toUpperCase();
+    const urlMatch = rawInput.match(/\/(?:trace|bundle)\/([^/?#]+)/i);
+    if (urlMatch && urlMatch[1]) {
+      normalized = decodeURIComponent(urlMatch[1]).trim().toUpperCase();
+    }
+
+    let sticker = state.qrStickers.find(
+      (s) =>
+        s.token.toUpperCase() === normalized ||
+        (s.loadQrId && s.loadQrId.toUpperCase() === normalized) ||
+        (s.secureUrl && s.secureUrl.toUpperCase() === rawInput.toUpperCase())
+    );
+
+    if (!sticker) {
+      const matchedBundle = state.bundles.find(
+        (b) => b.bundleNo.toUpperCase() === normalized
+      );
+      if (matchedBundle) {
+        const parentKey = matchedBundle.parentLoadId.toUpperCase();
+        sticker = state.qrStickers.find(
+          (s) =>
+            s.token.toUpperCase() === parentKey ||
+            (s.loadQrId && s.loadQrId.toUpperCase() === parentKey) ||
+            (s.pressBatchId && s.pressBatchId.toUpperCase() === parentKey) ||
+            s.loadNo.toUpperCase() === parentKey
+        );
+      }
+    }
+
     if (!sticker) return { found: false as const, searched: normalized };
 
     const pressBatch = sticker.pressBatchId
@@ -613,9 +642,6 @@ export const QrTraceabilityModal: React.FC<QrTraceabilityModalProps> = ({
                                   <div>
                                     <strong>{matchingLine.quantity} sh</strong> ·{' '}
                                     {matchingLine.grade}
-                                    <div className="text-[11px] text-slate-500">
-                                      {formatInr(matchingLine.amount)}
-                                    </div>
                                   </div>
                                 ) : (
                                   '—'

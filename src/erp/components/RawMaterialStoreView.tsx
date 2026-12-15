@@ -10,7 +10,7 @@ import {
   type RawMaterialCategory,
 } from '../types';
 import type { ErpStore } from '../useErpStore';
-import { downloadCsv, formatDateShort, formatInr } from '../exportUtils';
+import { downloadCsv, formatDateShort } from '../exportUtils';
 
 interface RawMaterialStoreViewProps {
   store: ErpStore;
@@ -86,10 +86,6 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
   }, [state.rawMaterials, activeTab, search]);
 
   const summary = useMemo(() => {
-    const totalValuation = state.rawMaterials.reduce(
-      (sum, m) => sum + m.stockQty * m.ratePerUnit,
-      0
-    );
     const chemKg = state.rawMaterials
       .filter((m) => m.category === 'chemicals')
       .reduce((s, m) => s + m.stockQty, 0);
@@ -100,7 +96,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
       .filter((m) => m.category === 'design_tissue_rolls')
       .reduce((s, m) => s + m.stockQty, 0);
     const lowCount = state.rawMaterials.filter((m) => m.stockQty <= m.reorderLevel).length;
-    return { totalValuation, chemKg, kraftKg, designTissueKg, lowCount };
+    return { totalSkus: state.rawMaterials.length, chemKg, kraftKg, designTissueKg, lowCount };
   }, [state.rawMaterials]);
 
   const openGrnModal = (materialId?: string, initialMode: 'grn' | 'new_sku' = 'grn') => {
@@ -168,8 +164,6 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
         'Stock Qty',
         'Unit',
         'Reorder Level',
-        'Rate (INR)',
-        'Value (INR)',
         'Supplier',
       ],
       filteredMaterials.map((m) => [
@@ -180,8 +174,6 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
         m.stockQty,
         m.unit,
         m.reorderLevel,
-        m.ratePerUnit,
-        Math.round(m.stockQty * m.ratePerUnit),
         m.supplier,
       ])
     );
@@ -254,10 +246,10 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-900 p-4 text-white shadow-xs">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-            Total Store Valuation
+            Total Store SKUs
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tabular-nums text-amber-400">
-            {formatInr(summary.totalValuation)}
+            {summary.totalSkus} <span className="text-xs text-slate-300">Items</span>
           </div>
           <div className="mt-1 text-xs text-slate-300">
             {summary.lowCount} SKU{summary.lowCount === 1 ? '' : 's'} below reorder
@@ -313,7 +305,6 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                 <th className="px-4 py-3">Storage Zone</th>
                 <th className="px-4 py-3">Roll Batch / Specs</th>
                 <th className="px-4 py-3 text-right">Available Stock</th>
-                <th className="px-4 py-3 text-right">Rate</th>
                 <th className="px-5 py-3 text-right">Action</th>
               </tr>
             </thead>
@@ -368,9 +359,6 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                           : `Min ${item.reorderLevel}`}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 text-right font-mono text-xs text-slate-700">
-                      {formatInr(item.ratePerUnit)}/{item.unit}
-                    </td>
                     <td className="px-5 py-3.5 text-right">
                       <button
                         type="button"
@@ -406,8 +394,7 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                 <th className="px-4 py-2.5">Date</th>
                 <th className="px-4 py-2.5">Material &amp; Storage Zone</th>
                 <th className="px-4 py-2.5">Supplier &amp; Invoice</th>
-                <th className="px-4 py-2.5 text-right">Inward Qty</th>
-                <th className="px-5 py-2.5 text-right">Total Value</th>
+                <th className="px-5 py-2.5 text-right">Inward Qty</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -426,11 +413,8 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                     <div>{grn.supplierName}</div>
                     <div className="font-mono text-slate-400">Inv: {grn.invoiceNo}</div>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-700">
+                  <td className="px-5 py-3 text-right font-mono font-semibold text-emerald-700">
                     +{grn.quantity.toLocaleString('en-IN')} {grn.unit}
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">
-                    {formatInr(grn.totalAmount)}
                   </td>
                 </tr>
               ))}
@@ -574,44 +558,21 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Inward Quantity
-                    </label>
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="any"
-                      required
-                      value={grnForm.quantity}
-                      onChange={(e) =>
-                        setGrnForm({ ...grnForm, quantity: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Rate per Unit (₹)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      required
-                      value={grnForm.rate}
-                      onChange={(e) => setGrnForm({ ...grnForm, rate: Number(e.target.value) })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-lg bg-slate-900 px-4 py-3 text-white flex items-center justify-between text-xs">
-                  <span className="uppercase tracking-wider text-slate-300">Total GRN Amount</span>
-                  <span className="font-mono text-base font-bold text-amber-400">
-                    {formatInr(grnForm.quantity * grnForm.rate)}
-                  </span>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Inward Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="any"
+                    required
+                    value={grnForm.quantity}
+                    onChange={(e) =>
+                      setGrnForm({ ...grnForm, quantity: Number(e.target.value), rate: 0 })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-bold"
+                  />
                 </div>
 
                 <div className="flex justify-end gap-2.5 pt-2">
@@ -864,29 +825,17 @@ export const RawMaterialStoreView: React.FC<RawMaterialStoreViewProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">Rate (₹)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={newMatForm.ratePerUnit}
-                      onChange={(e) =>
-                        setNewMatForm({ ...newMatForm, ratePerUnit: Number(e.target.value) })
-                      }
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">Supplier</label>
-                    <input
-                      type="text"
-                      required
-                      value={newMatForm.supplier}
-                      onChange={(e) => setNewMatForm({ ...newMatForm, supplier: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Supplier</label>
+                  <input
+                    type="text"
+                    required
+                    value={newMatForm.supplier}
+                    onChange={(e) =>
+                      setNewMatForm({ ...newMatForm, supplier: e.target.value, ratePerUnit: 0 })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
                 </div>
 
                 {newMatForm.category === 'design_tissue_rolls' &&

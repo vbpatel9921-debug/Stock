@@ -69,26 +69,19 @@ export function generateWhatsAppOrderText(order: WholesaleOrder): string {
 
   order.items.forEach((item, idx) => {
     lines.push(
-      `${idx + 1}. ${item.designCode} (${item.designName}) | ${item.thickness} | ${item.finish} | ${item.grade} — ${item.quantity} Sh @ Rs.${item.rate} = Rs.${item.amount.toLocaleString('en-IN')}`
+      `${idx + 1}. ${item.designCode} (${item.designName}) | ${item.thickness} | ${item.finish} | ${item.grade} — ${item.quantity} Sheets`
     );
   });
 
   lines.push('--------------------------------');
   lines.push(`Total Sheets: ${totalSheets} Sheets`);
-  lines.push(`Subtotal: Rs.${order.subtotal.toLocaleString('en-IN')}`);
-  lines.push(`GST (${order.gstPercent}%): Rs.${Math.round(order.gstAmount).toLocaleString('en-IN')}`);
-  if (order.transportCharge > 0) {
-    lines.push(
-      `Transport (${order.transportName || 'To Pay'}): Rs.${order.transportCharge.toLocaleString('en-IN')}`
-    );
-  } else if (order.transportName) {
+  if (order.transportName) {
     lines.push(`Transport: ${order.transportName}`);
   }
   lines.push(`Wrapping: ${order.wrappingType}`);
   if (order.bundlesCount) {
     lines.push(`Packed Bundles: ${order.bundlesCount} Bundles`);
   }
-  lines.push(`*GRAND TOTAL: Rs.${Math.round(order.grandTotal).toLocaleString('en-IN')}*`);
   if (order.notes) {
     lines.push(`Remarks: ${order.notes}`);
   }

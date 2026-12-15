@@ -1,35 +1,76 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  ALL_MODULES,
   BOM_KRAFT_PER_SHEET,
   SHEET_GRADES,
   type AcRoomBatch,
+  type AttendanceRecord,
+  type AuditLogEntry,
   type CatalogFolder,
   type ClimateLog,
   type DesignCategory,
   type DesignMasterItem,
+  type DispatchStage9,
+  type EmployeeRecord,
+  type EnterprisePurchaseOrder,
+  type ErpRoleCode,
   type ErpState,
   type ErpUser,
+  type GodownCode,
+  type GodownMovementLog,
   type GradeCounts,
+  type ImmutableProductionEvent,
   type ImpregnationRun,
   type LaminateFinish,
   type LaminateThickness,
   type ModuleId,
   type OrderLineItem,
   type PaperRollSubType,
+  type PartyLedgerTxn,
+  type PartyRecord,
+  type PartyType,
   type PressBatch,
   type PressIssueSlip,
   type PressQrSticker,
+  type ProductionBundleQr,
+  type ProductionJob13,
+  type ProductionJobStatus,
   type PurchaseGrn,
+  type PurchaseOrderCategory,
   type QcSortingRecord,
+  type QrScanLogEntry,
   type RawMaterialCategory,
   type RawMaterialItem,
   type ResinBatch,
   type ResinType,
+  type SalesQuotation,
   type SheetGrade,
+  type TallyLedgerMapping,
+  type TallySyncQueueItem,
+  type TallyVoucherType,
   type WarehouseStockItem,
   type WholesaleOrder,
 } from './types';
 import { createInitialSeedState } from './seedData';
+import {
+  auth,
+  onAuthStateChanged,
+  provisionStaffAccountCloud,
+  signInWithEmailCloud,
+  sendPasswordResetCloud,
+  signOutCloud,
+  testFirestoreConnection,
+  type FirebaseUser,
+} from '../firebase';
+import {
+  appendImmutableAuditLogCloud,
+  appendImmutableProductionEventCloud,
+  appendImmutableQrScanLogCloud,
+  appendImmutableTallySyncLogCloud,
+  loadErpStateFromCloud,
+  saveErpStateToCloud,
+} from './cloudSync';
+import { PRODUCTION_STEPS_13 } from './i18n';
 
 const STORAGE_KEY = 'somya_touch_morbi_erp_v2';
 const SESSION_KEY = 'somya_touch_morbi_session_v2';
@@ -86,6 +127,48 @@ function generateOpaqueToken(existingTokens: Set<string>): string {
     .toUpperCase()}`;
 }
 
+function mergeWithSeedDefaults(parsed: Partial<ErpState>): ErpState {
+  const seed = createInitialSeedState();
+  const allModuleIds = ALL_MODULES.map((m) => m.id);
+  const users = (Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : seed.users).map((u) =>
+    u.isAdmin ? { ...u, permissions: allModuleIds, roleCode: u.roleCode || ('super_admin' as ErpRoleCode) } : u
+  );
+  return {
+    ...seed,
+    ...parsed,
+    users,
+    folders: Array.isArray(parsed.folders) ? parsed.folders : seed.folders,
+    designs: Array.isArray(parsed.designs) ? parsed.designs : seed.designs,
+    rawMaterials: Array.isArray(parsed.rawMaterials) ? parsed.rawMaterials : seed.rawMaterials,
+    grns: Array.isArray(parsed.grns) ? parsed.grns : seed.grns,
+    resinBatches: Array.isArray(parsed.resinBatches) ? parsed.resinBatches : seed.resinBatches,
+    impregnationRuns: Array.isArray(parsed.impregnationRuns) ? parsed.impregnationRuns : seed.impregnationRuns,
+    acRoomBatches: Array.isArray(parsed.acRoomBatches) ? parsed.acRoomBatches : seed.acRoomBatches,
+    climateLogs: Array.isArray(parsed.climateLogs) ? parsed.climateLogs : seed.climateLogs,
+    pressIssueSlips: Array.isArray(parsed.pressIssueSlips) ? parsed.pressIssueSlips : seed.pressIssueSlips,
+    pressBatches: Array.isArray(parsed.pressBatches) ? parsed.pressBatches : seed.pressBatches,
+    qcSortings: Array.isArray(parsed.qcSortings) ? parsed.qcSortings : seed.qcSortings,
+    warehouseStock: Array.isArray(parsed.warehouseStock) ? parsed.warehouseStock : seed.warehouseStock,
+    orders: Array.isArray(parsed.orders) ? parsed.orders : seed.orders,
+    qrStickers: Array.isArray(parsed.qrStickers) ? parsed.qrStickers : seed.qrStickers,
+    purchaseOrders: Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : seed.purchaseOrders,
+    godownStocks: Array.isArray(parsed.godownStocks) ? parsed.godownStocks : seed.godownStocks,
+    godownMovements: Array.isArray(parsed.godownMovements) ? parsed.godownMovements : seed.godownMovements,
+    productionJobs: Array.isArray(parsed.productionJobs) ? parsed.productionJobs : seed.productionJobs,
+    bundles: Array.isArray(parsed.bundles) ? parsed.bundles : seed.bundles,
+    productionEvents: Array.isArray(parsed.productionEvents) ? parsed.productionEvents : seed.productionEvents,
+    qrScanLogs: Array.isArray(parsed.qrScanLogs) ? parsed.qrScanLogs : seed.qrScanLogs,
+    parties: Array.isArray(parsed.parties) ? parsed.parties : seed.parties,
+    partyLedger: Array.isArray(parsed.partyLedger) ? parsed.partyLedger : seed.partyLedger,
+    quotations: Array.isArray(parsed.quotations) ? parsed.quotations : seed.quotations,
+    tallyMappings: Array.isArray(parsed.tallyMappings) ? parsed.tallyMappings : seed.tallyMappings,
+    tallySyncQueue: Array.isArray(parsed.tallySyncQueue) ? parsed.tallySyncQueue : seed.tallySyncQueue,
+    employees: Array.isArray(parsed.employees) ? parsed.employees : seed.employees,
+    attendance: Array.isArray(parsed.attendance) ? parsed.attendance : seed.attendance,
+    auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
+  };
+}
+
 function loadInitialState(): ErpState {
   const seed = createInitialSeedState();
   try {
@@ -100,14 +183,7 @@ function loadInitialState(): ErpState {
         Array.isArray(parsed.warehouseStock) &&
         Array.isArray(parsed.orders)
       ) {
-        return {
-          ...seed,
-          ...parsed,
-          qrStickers:
-            Array.isArray(parsed.qrStickers) && parsed.qrStickers.length > 0
-              ? parsed.qrStickers
-              : seed.qrStickers,
-        };
+        return mergeWithSeedDefaults(parsed);
       }
     }
   } catch {
@@ -129,6 +205,7 @@ export interface SaveUserInput {
   id?: string;
   fullName: string;
   roleTitle: string;
+  roleCode?: ErpRoleCode;
   email: string;
   password: string;
   isAdmin: boolean;
@@ -340,6 +417,36 @@ export interface GenerateBlindQrStickersInput {
 export function useErpStore() {
   const [state, setState] = useState<ErpState>(loadInitialState);
   const [currentUserId, setCurrentUserId] = useState<string | null>(loadInitialSessionUserId);
+  const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(auth.currentUser);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
+  const skipNextCloudSave = useRef(false);
+
+  // Test Firestore connection once on boot
+  useEffect(() => {
+    void testFirestoreConnection();
+  }, []);
+
+  // Listen to Firebase Email/Password Auth state & load cloud shards when signed in
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setCloudUser(fbUser);
+      setAuthLoading(false);
+      if (fbUser) {
+        setCloudSyncStatus('syncing');
+        const cloudData = await loadErpStateFromCloud();
+        if (cloudData) {
+          skipNextCloudSave.current = true;
+          setState((prev) => mergeWithSeedDefaults({ ...prev, ...cloudData }));
+        }
+        setCloudSyncStatus('synced');
+      } else {
+        setCurrentUserId(null);
+        setCloudSyncStatus('local');
+      }
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     try {
@@ -348,6 +455,49 @@ export function useErpStore() {
       // Ignore storage errors
     }
   }, [state]);
+
+  // Resolve authenticated ERP user strictly from active Firebase Email/Password session
+  const currentUser: ErpUser | null = (() => {
+    if (!cloudUser) return null;
+    const fbEmail = (cloudUser.email || '').trim().toLowerCase();
+    const matchedByEmail = state.users.find(
+      (u) => u.email.trim().toLowerCase() === fbEmail
+    );
+    if (matchedByEmail) {
+      if (!matchedByEmail.active) return null;
+      return matchedByEmail;
+    }
+    const fallbackName =
+      cloudUser.displayName?.trim() ||
+      (fbEmail ? fbEmail.split('@')[0].replace(/[._-]+/g, ' ') : 'ERP Admin');
+    return {
+      id: cloudUser.uid,
+      fullName: fallbackName.replace(/\b\w/g, (ch) => ch.toUpperCase()),
+      roleTitle: 'Super Admin',
+      roleCode: 'super_admin',
+      email: fbEmail || 'admin@somyatouch.com',
+      password: '',
+      isAdmin: true,
+      active: true,
+      permissions: ALL_MODULES.map((m) => m.id),
+      createdAt: todayIso(),
+    };
+  })();
+
+  // Debounced cloud sync whenever authenticated with Firebase Auth
+  useEffect(() => {
+    if (!cloudUser) return;
+    if (skipNextCloudSave.current) {
+      skipNextCloudSave.current = false;
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setCloudSyncStatus('syncing');
+      const res = await saveErpStateToCloud(state, currentUser?.fullName || cloudUser.email || 'ERP User');
+      setCloudSyncStatus(res.ok ? 'synced' : 'error');
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [state, cloudUser, currentUser?.fullName]);
 
   useEffect(() => {
     try {
@@ -361,35 +511,135 @@ export function useErpStore() {
     }
   }, [currentUserId]);
 
-  const currentUser = state.users.find((u) => u.id === currentUserId && u.active) || null;
+  const mapFirebaseAuthError = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code || '')
+        : '';
+    switch (code) {
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'ईमेल या पासवर्ड गलत है (Invalid email or password)। यदि यह स्टाफ खाता पहले बनाया गया था, तो एडमिन से "Users & Permissions" में जाकर "लॉगिन एक्टिवेट करें" पर क्लिक करवाएँ।';
+      case 'auth/invalid-email':
+        return 'कृपया सही ईमेल एड्रेस दर्ज करें। (Please enter a valid email address.)';
+      case 'auth/user-disabled':
+        return 'यह खाता Firebase Console में निष्क्रिय (disabled) किया गया है।';
+      case 'auth/too-many-requests':
+        return 'बहुत अधिक गलत प्रयास हुए हैं। कृपया कुछ मिनट बाद पुनः प्रयास करें।';
+      case 'auth/operation-not-allowed':
+        return 'Firebase Console -> Authentication -> Sign-in method में Email/Password लॉगिन चालू करें।';
+      case 'auth/network-request-failed':
+        return 'नेटवर्क त्रुटि। कृपया अपना इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।';
+      default:
+        return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+    }
+  };
 
-  // --- MODULE 1: AUTH & USER MANAGEMENT ---
-  const login = useCallback(
-    (email: string, password: string): ActionResult<ErpUser> => {
-      const normalized = email.trim().toLowerCase();
-      const user = state.users.find(
-        (u) => u.email.toLowerCase() === normalized && u.password === password
-      );
-      if (!user) {
-        return { ok: false, error: 'Invalid email ID or password. Please verify credentials.' };
+  const loginWithEmailPassword = useCallback(
+    async (email: string, password: string): Promise<ActionResult<ErpUser>> => {
+      try {
+        const fbUser = await signInWithEmailCloud(email, password);
+        const fbEmail = (fbUser.email || email).trim().toLowerCase();
+
+        // Pull latest cloud users directory immediately so staff roles & active flags are fresh
+        let usersList = state.users;
+        try {
+          const cloudData = await loadErpStateFromCloud();
+          if (cloudData && Array.isArray(cloudData.users) && cloudData.users.length > 0) {
+            usersList = cloudData.users;
+            skipNextCloudSave.current = true;
+            setState((prev) => mergeWithSeedDefaults({ ...prev, ...cloudData }));
+          }
+        } catch {
+          // fallback to current state.users
+        }
+
+        const matchedByEmail = usersList.find(
+          (u) => u.email.trim().toLowerCase() === fbEmail
+        );
+        if (matchedByEmail && !matchedByEmail.active) {
+          await signOutCloud();
+          setCloudUser(null);
+          setCurrentUserId(null);
+          return {
+            ok: false,
+            error: 'यह खाता एडमिन द्वारा निष्क्रिय किया गया है। (This account is disabled by Admin.)',
+          };
+        }
+
+        setCloudUser(fbUser);
+        const resolvedUser: ErpUser = matchedByEmail || {
+          id: fbUser.uid,
+          fullName: fbUser.displayName || fbEmail.split('@')[0] || 'Admin',
+          roleTitle: 'Super Admin',
+          roleCode: 'super_admin',
+          email: fbEmail,
+          password: '',
+          isAdmin: true,
+          active: true,
+          permissions: ALL_MODULES.map((m) => m.id),
+          createdAt: todayIso(),
+        };
+        setCurrentUserId(resolvedUser.id);
+        return {
+          ok: true,
+          message: `स्वागत है, ${resolvedUser.fullName} (${fbEmail})`,
+          data: resolvedUser,
+        };
+      } catch (err) {
+        return { ok: false, error: mapFirebaseAuthError(err) };
       }
-      if (!user.active) {
-        return { ok: false, error: 'This staff account has been deactivated by Admin.' };
-      }
-      setCurrentUserId(user.id);
-      return { ok: true, message: `Welcome back, ${user.fullName} (${user.roleTitle}).`, data: user };
     },
     [state.users]
   );
 
+  const sendPasswordReset = useCallback(async (email: string): Promise<ActionResult> => {
+    const trimmed = email.trim();
+    if (!trimmed) {
+      return { ok: false, error: 'Please enter your registered email address.' };
+    }
+    try {
+      await sendPasswordResetCloud(trimmed);
+      return {
+        ok: true,
+        message: `पासवर्ड रीसेट ईमेल ${trimmed} पर भेज दिया गया है। इनबॉक्स या स्पैम फ़ोल्डर जांचें।`,
+      };
+    } catch (err) {
+      return { ok: false, error: mapFirebaseAuthError(err) };
+    }
+  }, []);
+
+  const syncNowToCloud = useCallback(async (): Promise<ActionResult> => {
+    if (!auth.currentUser) {
+      return { ok: false, error: 'Sign in with Email & Password first to sync data to Firebase Cloud.' };
+    }
+    setCloudSyncStatus('syncing');
+    const res = await saveErpStateToCloud(state, currentUser?.fullName || auth.currentUser.email || 'Admin');
+    setCloudSyncStatus(res.ok ? 'synced' : 'error');
+    return res.ok
+      ? { ok: true, message: 'All 6 ERP domain shards synchronized to Firebase Cloud.' }
+      : { ok: false, error: res.error || 'Cloud sync failed.' };
+  }, [state, currentUser?.fullName]);
+
+  // --- MODULE 1: AUTH & USER MANAGEMENT ---
   const logout = useCallback(() => {
     setCurrentUserId(null);
+    void signOutCloud().catch(() => {});
+    setCloudUser(null);
+    setCloudSyncStatus('local');
   }, []);
 
   const saveUser = useCallback(
-    (input: SaveUserInput): ActionResult<ErpUser> => {
+    async (input: SaveUserInput): Promise<ActionResult<ErpUser>> => {
       if (!input.fullName.trim() || !input.email.trim() || !input.password.trim()) {
-        return { ok: false, error: 'Full Name, Email ID, and Password are required.' };
+        return { ok: false, error: 'पूरा नाम, ईमेल ID और पासवर्ड आवश्यक हैं। (Full Name, Email ID, and Password are required.)' };
+      }
+      if (input.password.length < 6) {
+        return {
+          ok: false,
+          error: 'पासवर्ड कम से कम 6 अक्षरों का होना चाहिए। (Firebase requires password of at least 6 characters.)',
+        };
       }
       const emailLower = input.email.trim().toLowerCase();
       const duplicate = state.users.find(
@@ -399,58 +649,164 @@ export function useErpStore() {
         return { ok: false, error: `Email ${emailLower} is already assigned to ${duplicate.fullName}.` };
       }
       if (input.permissions.length === 0) {
-        return { ok: false, error: 'Assign at least one module permission.' };
+        return { ok: false, error: 'कम से कम एक मॉड्यूल अनुमति चुनें। (Assign at least one module permission.)' };
       }
 
-      if (input.id) {
-        let updatedUser: ErpUser | undefined;
-        setState((prev) => ({
-          ...prev,
-          users: prev.users.map((u) => {
-            if (u.id !== input.id) return u;
-            updatedUser = {
-              ...u,
-              fullName: input.fullName.trim(),
-              roleTitle: input.roleTitle.trim() || 'Supervisor',
-              email: emailLower,
-              password: input.password,
-              isAdmin: input.isAdmin,
-              active: input.active,
-              permissions: input.permissions,
-            };
-            return updatedUser;
-          }),
-        }));
+      const previousUser = input.id ? state.users.find((u) => u.id === input.id) : undefined;
+
+      // Provision or sync real Firebase Email/Password credentials without logging out Admin
+      const provisionRes = await provisionStaffAccountCloud(
+        emailLower,
+        input.password,
+        input.fullName.trim(),
+        previousUser?.password
+      );
+      if (provisionRes.status === 'error') {
+        return { ok: false, error: provisionRes.error || 'Could not create Firebase Auth account.' };
+      }
+
+      let savedUser: ErpUser;
+      let nextUsers: ErpUser[];
+
+      if (input.id && previousUser) {
+        savedUser = {
+          ...previousUser,
+          fullName: input.fullName.trim(),
+          roleTitle: input.roleTitle.trim() || 'Supervisor',
+          roleCode: input.roleCode || previousUser.roleCode,
+          email: emailLower,
+          password: input.password,
+          isAdmin: input.isAdmin,
+          active: input.active,
+          permissions: input.permissions,
+        };
+        nextUsers = state.users.map((u) => (u.id === input.id ? savedUser : u));
+      } else {
+        savedUser = {
+          id: makeId('usr'),
+          fullName: input.fullName.trim(),
+          roleTitle: input.roleTitle.trim() || 'Supervisor',
+          roleCode: input.roleCode || (input.isAdmin ? 'super_admin' : 'production_manager'),
+          email: emailLower,
+          password: input.password,
+          isAdmin: input.isAdmin,
+          active: input.active,
+          permissions: input.permissions,
+          createdAt: todayIso(),
+        };
+        nextUsers = [...state.users, savedUser];
+      }
+
+      const nextState: ErpState = { ...state, users: nextUsers };
+      setState(nextState);
+
+      // Immediately flush updated users & permissions to Firestore so the staff user can sign in from any device right away
+      if (auth.currentUser) {
+        setCloudSyncStatus('syncing');
+        const syncRes = await saveErpStateToCloud(
+          nextState,
+          currentUser?.fullName || auth.currentUser.email || 'Admin'
+        );
+        setCloudSyncStatus(syncRes.ok ? 'synced' : 'error');
+      }
+
+      if (provisionRes.status === 'created') {
         return {
           ok: true,
-          message: `Updated user permissions for ${input.fullName.trim()}.`,
-          data: updatedUser,
+          message: `खाता बन गया और Firebase लॉगिन चालू हो गया: ${savedUser.fullName} (${savedUser.email}) — अब तुरंत लॉगिन कर सकते हैं!`,
+          data: savedUser,
         };
       }
-
-      const newUser: ErpUser = {
-        id: makeId('usr'),
-        fullName: input.fullName.trim(),
-        roleTitle: input.roleTitle.trim() || 'Supervisor',
-        email: emailLower,
-        password: input.password,
-        isAdmin: input.isAdmin,
-        active: input.active,
-        permissions: input.permissions,
-        createdAt: todayIso(),
-      };
-      setState((prev) => ({
-        ...prev,
-        users: [...prev.users, newUser],
-      }));
+      if (provisionRes.status === 'password_updated') {
+        return {
+          ok: true,
+          message: `यूज़र प्रोफ़ाइल व नया पासवर्ड Firebase Auth में अपडेट हो गया: ${savedUser.fullName} (${savedUser.email})`,
+          data: savedUser,
+        };
+      }
+      if (provisionRes.status === 'already_synced') {
+        return {
+          ok: true,
+          message: `यूज़र प्रोफ़ाइल सेव हुई और Firebase लॉगिन सक्रिय है: ${savedUser.fullName} (${savedUser.email})`,
+          data: savedUser,
+        };
+      }
       return {
         ok: true,
-        message: `Created staff account for ${newUser.fullName} (${newUser.email}).`,
-        data: newUser,
+        message: `रोल सेव हो गया, लेकिन ${savedUser.email} पहले से Firebase में अलग पासवर्ड से बना है — नया पासवर्ड सेट करने के लिए "रीसेट ईमेल" भेजें।`,
+        data: savedUser,
+      };
+    },
+    [state, currentUser?.fullName]
+  );
+
+  const activateUserFirebaseLogin = useCallback(
+    async (userId: string): Promise<ActionResult> => {
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) return { ok: false, error: 'User not found.' };
+      if (!target.password || target.password.length < 6) {
+        return {
+          ok: false,
+          error: `${target.fullName} का पासवर्ड 6 अक्षरों से कम है। पहले Edit करके कम से कम 6 अक्षरों का पासवर्ड सेट करें।`,
+        };
+      }
+      const res = await provisionStaffAccountCloud(target.email, target.password, target.fullName);
+      if (res.status === 'error') {
+        return { ok: false, error: res.error || 'Could not activate login.' };
+      }
+      if (res.status === 'created') {
+        return {
+          ok: true,
+          message: `${target.fullName} (${target.email}) का Firebase लॉगिन एक्टिवेट हो गया — अब यह ID/पासवर्ड से लॉगिन कर सकते हैं!`,
+        };
+      }
+      if (res.status === 'already_synced') {
+        return {
+          ok: true,
+          message: `${target.fullName} (${target.email}) का ID व पासवर्ड Firebase Auth में पहले से सही मैच है।`,
+        };
+      }
+      return {
+        ok: false,
+        error: `${target.email} पहले से Firebase में अलग पासवर्ड से रजिस्टर्ड है। कृपया इस रो के "रीसेट ईमेल" बटन से पासवर्ड रीसेट लिंक भेजें।`,
       };
     },
     [state.users]
   );
+
+  const syncAllStaffLoginsToFirebase = useCallback(async (): Promise<ActionResult> => {
+    const activeUsers = state.users.filter((u) => u.active && u.email.trim());
+    if (activeUsers.length === 0) {
+      return { ok: false, error: 'कोई सक्रिय स्टाफ यूज़र नहीं मिला।' };
+    }
+    let created = 0;
+    let synced = 0;
+    let mismatch = 0;
+    let skipped = 0;
+
+    for (const u of activeUsers) {
+      if (!u.password || u.password.length < 6) {
+        skipped++;
+        continue;
+      }
+      const res = await provisionStaffAccountCloud(u.email, u.password, u.fullName);
+      if (res.status === 'created') created++;
+      else if (res.status === 'already_synced' || res.status === 'password_updated') synced++;
+      else if (res.status === 'exists_different_password') mismatch++;
+      else skipped++;
+    }
+
+    if (auth.currentUser) {
+      await saveErpStateToCloud(state, currentUser?.fullName || auth.currentUser.email || 'Admin');
+    }
+
+    return {
+      ok: true,
+      message: `स्टाफ लॉगिन सिंक पूर्ण: ${created} नए एक्टिवेट, ${synced} पहले से चालू${
+        mismatch > 0 ? `, ${mismatch} अलग पासवर्ड (रीसेट ईमेल भेजें)` : ''
+      }${skipped > 0 ? `, ${skipped} स्किप (<6 अक्षर पासवर्ड)` : ''}।`,
+    };
+  }, [state, currentUser?.fullName]);
 
   const deleteUser = useCallback(
     (userId: string): ActionResult => {
@@ -1791,6 +2147,1050 @@ export function useErpStore() {
     [state.qrStickers]
   );
 
+  // --- ENTERPRISE MODULE ACTIONS ---
+
+  const appendAuditLog = useCallback(
+    (moduleKey: AuditLogEntry['moduleKey'], action: string, entityRef: string, details: string) => {
+      const entry: AuditLogEntry = {
+        id: makeId('aud'),
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+        actorName: currentUser?.fullName || 'System Admin',
+        actorRole: currentUser?.roleTitle || 'Super Admin',
+        moduleKey,
+        action,
+        entityRef,
+        details,
+      };
+      setState((prev) => ({ ...prev, auditLogs: [entry, ...prev.auditLogs].slice(0, 300) }));
+      void appendImmutableAuditLogCloud(entry);
+    },
+    [currentUser]
+  );
+
+  // Purchase Management
+  const createPurchaseOrder = useCallback(
+    (input: {
+      supplierId: string;
+      purchaseCategory: PurchaseOrderCategory;
+      materialName: string;
+      qty: number;
+      unit: string;
+      rate: number;
+      gstPercent: number;
+      expectedDelivery: string;
+      paymentMode: 'CASH' | 'BILLING';
+      remarks?: string;
+    }): ActionResult<EnterprisePurchaseOrder> => {
+      const supplier = state.parties.find((p) => p.id === input.supplierId);
+      if (!supplier) return { ok: false, error: 'Select a valid supplier.' };
+      if (!input.materialName.trim() || input.qty <= 0 || input.rate < 0) {
+        return { ok: false, error: 'Material name and quantity (> 0) must be valid.' };
+      }
+      const subtotal = Number((input.qty * input.rate).toFixed(2));
+      const gstAmount = Number(((subtotal * (input.gstPercent || 0)) / 100).toFixed(2));
+      const totalAmount = Number((subtotal + gstAmount).toFixed(2));
+      const po: EnterprisePurchaseOrder = {
+        id: makeId('po'),
+        poNo: `PO-ST-${Date.now().toString().slice(-6)}`,
+        date: todayIso(),
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        purchaseCategory: input.purchaseCategory,
+        materialName: input.materialName.trim(),
+        qty: Number(input.qty),
+        unit: input.unit || 'KG',
+        rate: Number(input.rate) || 0,
+        gstPercent: Number(input.gstPercent) || 0,
+        gstAmount,
+        totalAmount,
+        expectedDelivery: input.expectedDelivery || todayIso(),
+        status: 'Pending Approval',
+        paymentMode: input.paymentMode,
+        paidAmount: 0,
+        remarks: input.remarks?.trim(),
+      };
+      setState((prev) => ({ ...prev, purchaseOrders: [po, ...prev.purchaseOrders] }));
+      appendAuditLog('purchase_mgmt', 'PO_CREATED', po.poNo, `${po.purchaseCategory}: ${po.materialName} (${po.qty} ${po.unit})`);
+      return { ok: true, message: `Purchase Order ${po.poNo} created (Pending Approval).`, data: po };
+    },
+    [state.parties, appendAuditLog]
+  );
+
+  const approvePurchaseOrder = useCallback(
+    (poId: string, approver: string): ActionResult => {
+      const target = state.purchaseOrders.find((p) => p.id === poId);
+      if (!target) return { ok: false, error: 'PO not found.' };
+      setState((prev) => ({
+        ...prev,
+        purchaseOrders: prev.purchaseOrders.map((p) =>
+          p.id === poId ? { ...p, status: 'Approved', approvedBy: approver, approvedAt: todayIso() } : p
+        ),
+      }));
+      appendAuditLog('purchase_mgmt', 'PO_APPROVED', target.poNo, `Approved by ${approver} (${target.materialName}, ${target.qty} ${target.unit})`);
+      return { ok: true, message: `PO ${target.poNo} approved by ${approver}.` };
+    },
+    [state.purchaseOrders, appendAuditLog]
+  );
+
+  const receivePurchaseOrder = useCallback(
+    (poId: string, receiver: string): ActionResult => {
+      const po = state.purchaseOrders.find((p) => p.id === poId);
+      if (!po) return { ok: false, error: 'PO not found.' };
+      if (po.status !== 'Approved') return { ok: false, error: 'PO must be Approved before receiving stock.' };
+      const targetGodown: GodownCode =
+        po.purchaseCategory === 'Design Roll Purchase' || po.purchaseCategory === 'Raw Material Purchase'
+          ? 'roll_godown'
+          : 'raw_material_godown';
+      const mov: GodownMovementLog = {
+        id: makeId('gm'),
+        date: todayIso(),
+        time: new Date().toTimeString().slice(0, 5),
+        godown: targetGodown,
+        movementType: 'Stock In',
+        batchNo: po.poNo,
+        designNo: po.materialName.slice(0, 24),
+        qty: po.qty,
+        unit: po.unit,
+        actor: receiver,
+        remarks: `Received PO ${po.poNo} from ${po.supplierName}`,
+      };
+      const ledgerTxn: PartyLedgerTxn = {
+        id: makeId('plg'),
+        date: todayIso(),
+        partyId: po.supplierId,
+        partyName: po.supplierName,
+        partyType: 'Supplier',
+        bookType: po.paymentMode,
+        txnType: 'Purchase',
+        voucherNo: po.poNo,
+        amount: po.totalAmount,
+        gstAmount: po.gstAmount,
+        paymentMode: po.paymentMode === 'CASH' ? 'Cash' : 'Credit',
+        remarks: `${po.purchaseCategory} — ${po.materialName}`,
+        tallyApproved: false,
+        tallySynced: false,
+      };
+      setState((prev) => ({
+        ...prev,
+        purchaseOrders: prev.purchaseOrders.map((p) => (p.id === poId ? { ...p, status: 'Received' } : p)),
+        godownStocks: [
+          {
+            id: makeId('gd'),
+            godown: targetGodown,
+            category: po.purchaseCategory,
+            designNo: po.materialName.slice(0, 30),
+            thickness: po.unit,
+            batchNo: po.poNo,
+            location: targetGodown === 'roll_godown' ? 'Roll Godown · Inward Bay' : 'RM Godown · Store Bay',
+            availableQty: po.qty,
+            reservedQty: 0,
+            damagedQty: 0,
+            reorderLevel: Math.round(po.qty * 0.2),
+            unit: po.unit,
+            lastUpdated: todayIso(),
+          },
+          ...prev.godownStocks,
+        ],
+        godownMovements: [mov, ...prev.godownMovements],
+        partyLedger: [ledgerTxn, ...prev.partyLedger],
+        parties: prev.parties.map((pt) =>
+          pt.id === po.supplierId
+            ? {
+                ...pt,
+                cashBalance: po.paymentMode === 'CASH' ? pt.cashBalance + po.totalAmount : pt.cashBalance,
+                billingBalance: po.paymentMode === 'BILLING' ? pt.billingBalance + po.totalAmount : pt.billingBalance,
+              }
+            : pt
+        ),
+      }));
+      appendAuditLog('purchase_mgmt', 'PO_RECEIVED', po.poNo, `Inward ${po.qty} ${po.unit} to ${targetGodown}`);
+      return { ok: true, message: `PO ${po.poNo} received & posted to Godown Stock.` };
+    },
+    [state.purchaseOrders, appendAuditLog]
+  );
+
+  // 4-Godown Inventory Movement
+  const recordGodownMovement = useCallback(
+    (input: {
+      godown: GodownCode;
+      targetGodown?: GodownCode;
+      movementType: GodownMovementLog['movementType'];
+      category: string;
+      designNo: string;
+      thickness: string;
+      batchNo: string;
+      location: string;
+      qty: number;
+      unit: string;
+      actor: string;
+      remarks: string;
+    }): ActionResult => {
+      const qty = Number(input.qty);
+      if (!input.batchNo.trim() || !input.designNo.trim() || qty <= 0) {
+        return { ok: false, error: 'Batch No, Design/Item Code, and Quantity > 0 are required.' };
+      }
+      const mov: GodownMovementLog = {
+        id: makeId('gm'),
+        date: todayIso(),
+        time: new Date().toTimeString().slice(0, 5),
+        godown: input.godown,
+        targetGodown: input.movementType === 'Stock Transfer' ? input.targetGodown : undefined,
+        movementType: input.movementType,
+        batchNo: input.batchNo.trim().toUpperCase(),
+        designNo: input.designNo.trim().toUpperCase(),
+        qty,
+        unit: input.unit || 'Sheets',
+        actor: input.actor || 'Stock Manager',
+        remarks: input.remarks.trim() || input.movementType,
+      };
+      setState((prev) => {
+        const nextStocks = [...prev.godownStocks];
+        const idx = nextStocks.findIndex(
+          (s) => s.godown === input.godown && s.batchNo.toUpperCase() === mov.batchNo
+        );
+        if (idx >= 0) {
+          const cur = { ...nextStocks[idx] };
+          if (input.movementType === 'Stock In' || input.movementType === 'Stock Adjustment') {
+            cur.availableQty = Number((cur.availableQty + qty).toFixed(2));
+          } else if (input.movementType === 'Stock Out' || input.movementType === 'Stock Transfer') {
+            cur.availableQty = Number(Math.max(0, cur.availableQty - qty).toFixed(2));
+          } else if (input.movementType === 'Damaged') {
+            cur.availableQty = Number(Math.max(0, cur.availableQty - qty).toFixed(2));
+            cur.damagedQty = Number((cur.damagedQty + qty).toFixed(2));
+          } else if (input.movementType === 'Reserved') {
+            cur.availableQty = Number(Math.max(0, cur.availableQty - qty).toFixed(2));
+            cur.reservedQty = Number((cur.reservedQty + qty).toFixed(2));
+          }
+          cur.lastUpdated = todayIso();
+          nextStocks[idx] = cur;
+        } else {
+          nextStocks.unshift({
+            id: makeId('gd'),
+            godown: input.godown,
+            category: input.category || 'General Stock',
+            designNo: mov.designNo,
+            thickness: input.thickness || '0.82mm',
+            batchNo: mov.batchNo,
+            location: input.location || 'Main Rack',
+            availableQty: input.movementType === 'Damaged' || input.movementType === 'Reserved' ? 0 : qty,
+            reservedQty: input.movementType === 'Reserved' ? qty : 0,
+            damagedQty: input.movementType === 'Damaged' ? qty : 0,
+            reorderLevel: 100,
+            unit: mov.unit,
+            lastUpdated: todayIso(),
+          });
+        }
+        if (input.movementType === 'Stock Transfer' && input.targetGodown && input.targetGodown !== input.godown) {
+          const tIdx = nextStocks.findIndex(
+            (s) => s.godown === input.targetGodown && s.batchNo.toUpperCase() === mov.batchNo
+          );
+          if (tIdx >= 0) {
+            nextStocks[tIdx] = {
+              ...nextStocks[tIdx],
+              availableQty: Number((nextStocks[tIdx].availableQty + qty).toFixed(2)),
+              lastUpdated: todayIso(),
+            };
+          } else {
+            nextStocks.unshift({
+              id: makeId('gd'),
+              godown: input.targetGodown,
+              category: input.category || 'Transferred Stock',
+              designNo: mov.designNo,
+              thickness: input.thickness || '0.82mm',
+              batchNo: mov.batchNo,
+              location: input.location || 'Transfer Bay',
+              availableQty: qty,
+              reservedQty: 0,
+              damagedQty: 0,
+              reorderLevel: 100,
+              unit: mov.unit,
+              lastUpdated: todayIso(),
+            });
+          }
+        }
+        return {
+          ...prev,
+          godownStocks: nextStocks,
+          godownMovements: [mov, ...prev.godownMovements],
+        };
+      });
+      appendAuditLog('inventory_godowns', 'GODOWN_MOVEMENT', mov.batchNo, `${mov.movementType} ${mov.qty} ${mov.unit} (${mov.godown})`);
+      return { ok: true, message: `${mov.movementType} recorded for ${mov.batchNo} (${mov.qty} ${mov.unit}).` };
+    },
+    [appendAuditLog]
+  );
+
+  // 13-Step Production Workflow
+  const createProductionJob13 = useCallback(
+    (input: {
+      designNo: string;
+      folder: string;
+      productName: string;
+      thickness: LaminateThickness;
+      finish: LaminateFinish;
+      inputQty: number;
+      employeeName: string;
+      supervisorName: string;
+      pressNo: string;
+      rollNo: string;
+      paperBatch: string;
+      chemicalBatch: string;
+      startStep?: number;
+      remarks?: string;
+    }): ActionResult<ProductionJob13> => {
+      if (!input.designNo.trim() || input.inputQty <= 0) {
+        return { ok: false, error: 'Design No and Input Quantity > 0 are required.' };
+      }
+      const step = Math.max(1, Math.min(13, input.startStep || 1));
+      const stepMeta = PRODUCTION_STEPS_13.find((s) => s.step === step) || PRODUCTION_STEPS_13[0];
+      const dateCompact = todayIso().replace(/-/g, '').slice(2);
+      const seq = String(state.productionJobs.length + 1).padStart(3, '0');
+      const pressTag = (input.pressNo || 'P01').replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase() || 'P01';
+      const loadId = `ST-${pressTag}-${dateCompact}-${seq}`;
+
+      const job: ProductionJob13 = {
+        id: makeId('job'),
+        jobNo: `JOB-${dateCompact}-${seq}`,
+        productionDate: todayIso(),
+        currentStep: step,
+        department: stepMeta.department,
+        productName: input.productName.trim() || `${input.folder} — ${input.designNo}`,
+        designNo: input.designNo.trim().toUpperCase(),
+        folder: input.folder,
+        thickness: input.thickness,
+        finish: input.finish,
+        inputQty: Math.round(input.inputQty),
+        outputQty: 0,
+        rejectedQty: 0,
+        employeeName: input.employeeName.trim() || 'Operator',
+        supervisorName: input.supervisorName.trim() || 'Supervisor',
+        pressNo: input.pressNo.trim() || 'Press-01',
+        rollNo: input.rollNo.trim() || 'RL-AUTO',
+        paperBatch: input.paperBatch.trim() || 'ACR-AUTO',
+        chemicalBatch: input.chemicalBatch.trim() || 'PF/MF-AUTO',
+        startTime: new Date().toTimeString().slice(0, 5),
+        status: 'In Progress',
+        remarks: input.remarks?.trim() || 'Started in 13-step workflow',
+        linkedLoadId: loadId,
+      };
+
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId,
+        eventType: 'STEP_CHANGE',
+        department: stepMeta.department,
+        actorName: job.employeeName,
+        details: `Created Job ${job.jobNo} at ${stepMeta.en} (${job.designNo} ${job.thickness}, Input ${job.inputQty} sh).`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        productionJobs: [job, ...prev.productionJobs],
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('production_workflow', 'JOB_CREATED', job.jobNo, `${job.designNo} ${job.thickness} at Step ${step}`);
+      return { ok: true, message: `Job ${job.jobNo} started at ${stepMeta.hi}.`, data: job };
+    },
+    [state.productionJobs.length, appendAuditLog]
+  );
+
+  const advanceProductionJobStep = useCallback(
+    (jobId: string, outputQty: number, rejectedQty: number, actor: string, remarks?: string): ActionResult => {
+      const job = state.productionJobs.find((j) => j.id === jobId);
+      if (!job) return { ok: false, error: 'Production job not found.' };
+      if (job.status === 'On Hold') return { ok: false, error: 'Resume job before advancing step.' };
+      const nextStep = Math.min(13, job.currentStep + 1);
+      const stepMeta = PRODUCTION_STEPS_13.find((s) => s.step === nextStep) || PRODUCTION_STEPS_13[12];
+      const nextStatus: ProductionJobStatus = nextStep === 13 ? 'Completed' : 'In Progress';
+
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: job.linkedLoadId || job.jobNo,
+        eventType: nextStep === 13 ? 'DISPATCH' : 'STEP_CHANGE',
+        department: stepMeta.department,
+        actorName: actor,
+        details: `Moved ${job.jobNo} -> ${stepMeta.en}. Output: ${outputQty}, Rejected: ${rejectedQty}. ${remarks || ''}`.trim(),
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        productionJobs: prev.productionJobs.map((j) =>
+          j.id === jobId
+            ? {
+                ...j,
+                currentStep: nextStep,
+                department: stepMeta.department,
+                outputQty: Math.max(0, Math.round(outputQty)),
+                rejectedQty: Math.max(0, Math.round(rejectedQty)),
+                status: nextStatus,
+                endTime: nextStep === 13 ? new Date().toTimeString().slice(0, 5) : j.endTime,
+                remarks: remarks?.trim() || j.remarks,
+              }
+            : j
+        ),
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('production_workflow', 'JOB_STEP_ADVANCED', job.jobNo, `Step ${job.currentStep} -> ${nextStep} (${stepMeta.en})`);
+      return { ok: true, message: `${job.jobNo} advanced to ${stepMeta.hi}.` };
+    },
+    [state.productionJobs, appendAuditLog]
+  );
+
+  const updateProductionJobStatus = useCallback(
+    (
+      jobId: string,
+      action: 'HOLD' | 'RESUME' | 'TRANSFER' | 'APPROVE',
+      actor: string,
+      note: string,
+      transferStep?: number
+    ): ActionResult => {
+      const job = state.productionJobs.find((j) => j.id === jobId);
+      if (!job) return { ok: false, error: 'Production job not found.' };
+      let nextStatus: ProductionJobStatus = job.status;
+      let nextStep = job.currentStep;
+      let nextDept = job.department;
+      let eventType: ImmutableProductionEvent['eventType'] = 'STEP_CHANGE';
+
+      if (action === 'HOLD') {
+        nextStatus = 'On Hold';
+        eventType = 'HOLD';
+      } else if (action === 'RESUME') {
+        nextStatus = 'In Progress';
+        eventType = 'RESUME';
+      } else if (action === 'APPROVE') {
+        nextStatus = 'Approved';
+        eventType = 'APPROVED';
+      } else if (action === 'TRANSFER') {
+        nextStatus = 'Transferred';
+        eventType = 'TRANSFER';
+        if (transferStep && transferStep >= 1 && transferStep <= 13) {
+          nextStep = transferStep;
+          const m = PRODUCTION_STEPS_13.find((s) => s.step === transferStep);
+          if (m) nextDept = m.department;
+        }
+      }
+
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: job.linkedLoadId || job.jobNo,
+        eventType,
+        department: nextDept,
+        actorName: actor,
+        details: `${action} on ${job.jobNo}: ${note || 'Authorized update'}`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        productionJobs: prev.productionJobs.map((j) =>
+          j.id === jobId
+            ? {
+                ...j,
+                currentStep: nextStep,
+                department: nextDept,
+                status: nextStatus,
+                approvedBy: action === 'APPROVE' ? actor : j.approvedBy,
+                remarks: note || j.remarks,
+              }
+            : j
+        ),
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('production_workflow', `JOB_${action}`, job.jobNo, note || action);
+      return { ok: true, message: `${job.jobNo}: ${action} updated.` };
+    },
+    [state.productionJobs, appendAuditLog]
+  );
+
+  // 50x25mm Load QR + Bundle QR + Scan Logs + Authorized Correction
+  const generateLoadQr50x25 = useCallback(
+    (input: {
+      productionDate: string;
+      pressNo: string;
+      loadNo: string;
+      folder: string;
+      designCode: string;
+      designName: string;
+      category: DesignCategory;
+      thickness: LaminateThickness;
+      finish: LaminateFinish;
+      rollNo: string;
+      acBatchId: string;
+      resinBatchNo: string;
+      operatorName: string;
+      supervisorName: string;
+      inputQty: number;
+      outputQty: number;
+      rejectedQty: number;
+      copies: number;
+      generatedBy: string;
+    }): ActionResult<PressQrSticker[]> => {
+      if (!input.designCode.trim() || !input.pressNo.trim()) {
+        return { ok: false, error: 'Press No and Design Code are required.' };
+      }
+      const copies = Math.max(1, Math.min(20, Math.round(input.copies || 1)));
+      const existingTokens = new Set(state.qrStickers.map((s) => s.token.toUpperCase()));
+      const dateCompact = (input.productionDate || todayIso()).replace(/-/g, '').slice(2);
+      const pressCode = input.pressNo.replace(/[^A-Z0-9]/gi, '').slice(0, 4).toUpperCase() || 'P01';
+      const created: PressQrSticker[] = [];
+      const baseSeq = state.qrStickers.length + 1;
+
+      for (let i = 0; i < copies; i++) {
+        const seqStr = String(baseSeq + i).padStart(3, '0');
+        const loadQrId = `ST-${pressCode}-${dateCompact}-${seqStr}`;
+        const token = generateOpaqueToken(existingTokens);
+        created.push({
+          id: makeId('qr'),
+          token,
+          loadQrId,
+          secureUrl: `https://erp.somyatouchlaminate.com/trace/${loadQrId}`,
+          productionDate: input.productionDate || todayIso(),
+          productionTime: new Date().toTimeString().slice(0, 5),
+          shift: 'Day',
+          pressNo: input.pressNo,
+          loadNo: input.loadNo || `LD-${seqStr}`,
+          pressBatchId: `PL-${dateCompact.slice(0, 4)}-${seqStr}`,
+          daylightNo: i + 1,
+          daylightIndexCode: `P-${String(i + 1).padStart(2, '0')}`,
+          folder: input.folder,
+          designCode: input.designCode.trim().toUpperCase(),
+          designName: input.designName.trim() || input.designCode,
+          category: input.category,
+          thickness: input.thickness,
+          finish: input.finish,
+          rollNo: input.rollNo || 'DRL-AUTO',
+          acBatchId: input.acBatchId || 'ACR-AUTO',
+          resinBatchNo: input.resinBatchNo || 'MF/PF-AUTO',
+          operatorName: input.operatorName || 'Press Operator',
+          supervisorName: input.supervisorName || 'Production Supervisor',
+          inputQty: Math.round(input.inputQty || 140),
+          outputQty: Math.round(input.outputQty || 138),
+          rejectedQty: Math.round(input.rejectedQty || 2),
+          printCount: 1,
+          generatedBy: input.generatedBy,
+          generatedAt: todayIso(),
+          isAdvancePrePrint: false,
+          status: 'Pressed',
+        });
+      }
+
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: created[0].loadQrId || created[0].token,
+        eventType: 'QR_GENERATED',
+        department: 'QR Traceability',
+        actorName: input.generatedBy,
+        details: `Generated ${created.length} 50×25mm Thermal Load QR labels starting ${created[0].loadQrId} (${input.designCode} ${input.thickness}).`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        qrStickers: [...created, ...prev.qrStickers],
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('qr_traceability', 'LOAD_QR_CREATED', created[0].loadQrId || created[0].token, `${created.length} labels generated`);
+      return { ok: true, message: `Generated ${created.length} Load QR (50×25mm): ${created[0].loadQrId}`, data: created };
+    },
+    [state.qrStickers, appendAuditLog]
+  );
+
+  const incrementQrPrintCount = useCallback((stickerIds: string[]) => {
+    const idSet = new Set(stickerIds);
+    setState((prev) => ({
+      ...prev,
+      qrStickers: prev.qrStickers.map((s) =>
+        idSet.has(s.id) ? { ...s, printCount: (s.printCount || 1) + 1 } : s
+      ),
+    }));
+  }, []);
+
+  const createProductionBundle = useCallback(
+    (input: {
+      parentLoadId: string;
+      bundleQty: number;
+      packedBy: string;
+      linkedOrderNo?: string;
+    }): ActionResult<ProductionBundleQr> => {
+      const parent = state.qrStickers.find(
+        (s) =>
+          (s.loadQrId && s.loadQrId.toUpperCase() === input.parentLoadId.toUpperCase()) ||
+          s.token.toUpperCase() === input.parentLoadId.toUpperCase()
+      );
+      if (!parent) return { ok: false, error: 'Parent Load QR not found.' };
+      const qty = Math.round(Number(input.bundleQty));
+      if (qty <= 0) return { ok: false, error: 'Bundle quantity must be > 0.' };
+
+      const parentKey = parent.loadQrId || parent.token;
+      const existingBundles = state.bundles.filter((b) => b.parentLoadId === parentKey);
+      const alreadyPacked = existingBundles.reduce((s, b) => s + b.bundleQty, 0);
+      const loadCapacity = parent.outputQty || parent.inputQty || 140;
+      if (alreadyPacked + qty > loadCapacity) {
+        return {
+          ok: false,
+          error: `Reconciliation blocked: Parent Load ${parentKey} capacity is ${loadCapacity} sheets (${alreadyPacked} already packed, only ${Math.max(0, loadCapacity - alreadyPacked)} remaining).`,
+        };
+      }
+
+      const bSeq = String(existingBundles.length + 1).padStart(2, '0');
+      const bundle: ProductionBundleQr = {
+        id: makeId('bnd'),
+        bundleNo: `${parentKey}-B${bSeq}`,
+        parentLoadId: parentKey,
+        designCode: parent.designCode,
+        designName: parent.designName,
+        folder: parent.folder,
+        thickness: parent.thickness,
+        finish: parent.finish,
+        bundleQty: qty,
+        dispatchedQty: 0,
+        packingDate: todayIso(),
+        packedBy: input.packedBy || 'Packing Supervisor',
+        dispatchStatus: 'Packed',
+        linkedOrderNo: input.linkedOrderNo?.trim() || undefined,
+      };
+
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: parentKey,
+        eventType: 'PACKING',
+        department: 'Packing Bay',
+        actorName: bundle.packedBy,
+        details: `Created Bundle ${bundle.bundleNo} (${bundle.bundleQty} sh). Reconciled ${alreadyPacked + qty}/${loadCapacity} sh.`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        bundles: [bundle, ...prev.bundles],
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('qr_traceability', 'BUNDLE_QR_CREATED', bundle.bundleNo, `${bundle.bundleQty} sheets from ${parentKey}`);
+      return { ok: true, message: `Bundle ${bundle.bundleNo} (${qty} sheets) created & reconciled.`, data: bundle };
+    },
+    [state.qrStickers, state.bundles, appendAuditLog]
+  );
+
+  const dispatchBundlePartial = useCallback(
+    (bundleId: string, dispatchQty: number, orderNo: string, challanNo: string, actor: string): ActionResult => {
+      const b = state.bundles.find((x) => x.id === bundleId);
+      if (!b) return { ok: false, error: 'Bundle not found.' };
+      const rem = b.bundleQty - b.dispatchedQty;
+      const qty = Math.round(Number(dispatchQty));
+      if (qty <= 0 || qty > rem) {
+        return { ok: false, error: `Dispatch qty must be between 1 and remaining ${rem} sheets.` };
+      }
+      const nextDispatched = b.dispatchedQty + qty;
+      const nextStatus: ProductionBundleQr['dispatchStatus'] =
+        nextDispatched >= b.bundleQty ? 'Dispatched' : 'Partial Dispatch';
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: b.parentLoadId,
+        eventType: 'DISPATCH',
+        department: 'Dispatch Gate',
+        actorName: actor,
+        details: `Bundle ${b.bundleNo}: Dispatched ${qty} sh (${nextDispatched}/${b.bundleQty}) -> Order ${orderNo || '-'} Challan ${challanNo || '-'}.`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+      setState((prev) => ({
+        ...prev,
+        bundles: prev.bundles.map((x) =>
+          x.id === bundleId
+            ? {
+                ...x,
+                dispatchedQty: nextDispatched,
+                dispatchStatus: nextStatus,
+                linkedOrderNo: orderNo || x.linkedOrderNo,
+                linkedChallanNo: challanNo || x.linkedChallanNo,
+              }
+            : x
+        ),
+        productionEvents: [ev, ...prev.productionEvents],
+      }));
+      void appendImmutableProductionEventCloud(ev);
+      return { ok: true, message: `Bundle ${b.bundleNo} updated (${nextStatus}).` };
+    },
+    [state.bundles]
+  );
+
+  const logQrScanEvent = useCallback(
+    (qrId: string, scanSource: QrScanLogEntry['scanSource'], scannerName: string, details: string) => {
+      const entry: QrScanLogEntry = {
+        id: makeId('qsl'),
+        qrId: qrId.trim().toUpperCase(),
+        scanSource,
+        scannerName: scannerName || 'ERP Operator',
+        details,
+        scannedAt: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+      setState((prev) => ({ ...prev, qrScanLogs: [entry, ...prev.qrScanLogs].slice(0, 300) }));
+      void appendImmutableQrScanLogCloud(entry);
+    },
+    []
+  );
+
+  const addAuthorizedCorrection = useCallback(
+    (loadId: string, actorName: string, reason: string): ActionResult => {
+      if (!reason.trim()) return { ok: false, error: 'Correction remark is required.' };
+      const ev: ImmutableProductionEvent = {
+        id: makeId('pev'),
+        loadId: loadId.trim().toUpperCase(),
+        eventType: 'AUTHORIZED_CORRECTION',
+        department: 'Management Audit',
+        actorName,
+        details: `AUTHORIZED CORRECTION (Historical record preserved): ${reason.trim()}`,
+        timestamp: `${todayIso()} ${new Date().toTimeString().slice(0, 5)}`,
+      };
+      setState((prev) => ({ ...prev, productionEvents: [ev, ...prev.productionEvents] }));
+      void appendImmutableProductionEventCloud(ev);
+      appendAuditLog('qr_traceability', 'AUTHORIZED_CORRECTION', loadId, reason.trim());
+      return { ok: true, message: `Authorized correction appended immutably for ${loadId}.` };
+    },
+    [appendAuditLog]
+  );
+
+  // Party & Sales (CASH / BILLING)
+  const saveParty = useCallback(
+    (input: {
+      name: string;
+      partyType: PartyType;
+      city: string;
+      state: string;
+      phone: string;
+      gstin?: string;
+      billingPreference: 'CASH' | 'BILLING' | 'BOTH';
+      creditLimit: number;
+      tallyLedgerName: string;
+      priceTierDiscountPercent: number;
+    }): ActionResult<PartyRecord> => {
+      if (!input.name.trim() || !input.city.trim()) {
+        return { ok: false, error: 'Party Name and City are required.' };
+      }
+      const prefix = input.partyType.slice(0, 3).toUpperCase();
+      const party: PartyRecord = {
+        id: makeId('pty'),
+        code: `${prefix}-${Date.now().toString().slice(-4)}`,
+        name: input.name.trim(),
+        partyType: input.partyType,
+        city: input.city.trim(),
+        state: input.state.trim() || 'Gujarat',
+        phone: input.phone.trim() || '-',
+        gstin: input.gstin?.trim().toUpperCase() || undefined,
+        billingPreference: input.billingPreference,
+        creditLimit: Math.max(0, Number(input.creditLimit) || 0),
+        cashBalance: 0,
+        billingBalance: 0,
+        tallyLedgerName: input.tallyLedgerName.trim() || input.name.trim(),
+        priceTierDiscountPercent: Math.max(0, Number(input.priceTierDiscountPercent) || 0),
+        createdAt: todayIso(),
+      };
+      setState((prev) => ({ ...prev, parties: [party, ...prev.parties] }));
+      appendAuditLog('party_sales', 'PARTY_CREATED', party.code, `${party.partyType}: ${party.name} (${party.city})`);
+      return { ok: true, message: `${party.partyType} "${party.name}" added to Party Master.`, data: party };
+    },
+    [appendAuditLog]
+  );
+
+  const recordPartyLedgerTxn = useCallback(
+    (input: {
+      partyId: string;
+      bookType: 'CASH' | 'BILLING';
+      txnType: PartyLedgerTxn['txnType'];
+      voucherNo: string;
+      amount: number;
+      gstAmount: number;
+      paymentMode: PartyLedgerTxn['paymentMode'];
+      remarks: string;
+    }): ActionResult<PartyLedgerTxn> => {
+      const party = state.parties.find((p) => p.id === input.partyId);
+      if (!party) return { ok: false, error: 'Select a valid Party.' };
+      const amt = Number(input.amount);
+      if (!Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Amount must be > 0.' };
+
+      const txn: PartyLedgerTxn = {
+        id: makeId('plg'),
+        date: todayIso(),
+        partyId: party.id,
+        partyName: party.name,
+        partyType: party.partyType,
+        bookType: input.bookType,
+        txnType: input.txnType,
+        voucherNo: input.voucherNo.trim() || `${input.bookType.slice(0, 3)}-${Date.now().toString().slice(-5)}`,
+        amount: amt,
+        gstAmount: input.bookType === 'CASH' ? 0 : Math.max(0, Number(input.gstAmount) || 0),
+        paymentMode: input.paymentMode,
+        remarks: input.remarks.trim() || `${input.txnType} entry`,
+        tallyApproved: false,
+        tallySynced: false,
+      };
+
+      const isReducing = input.txnType === 'Receipt' || input.txnType === 'Payment' || input.txnType === 'Credit Note';
+      const delta = isReducing ? -amt : amt;
+
+      setState((prev) => ({
+        ...prev,
+        partyLedger: [txn, ...prev.partyLedger],
+        parties: prev.parties.map((p) =>
+          p.id === party.id
+            ? {
+                ...p,
+                cashBalance: input.bookType === 'CASH' ? Math.max(0, p.cashBalance + delta) : p.cashBalance,
+                billingBalance: input.bookType === 'BILLING' ? Math.max(0, p.billingBalance + delta) : p.billingBalance,
+              }
+            : p
+        ),
+      }));
+      appendAuditLog('party_sales', 'LEDGER_TXN', txn.voucherNo, `${txn.bookType} ${txn.txnType} ₹${txn.amount} — ${party.name}`);
+      return { ok: true, message: `${txn.bookType} ${txn.txnType} ${txn.voucherNo} recorded for ${party.name}.`, data: txn };
+    },
+    [state.parties, appendAuditLog]
+  );
+
+  const createQuotation = useCallback(
+    (input: {
+      partyId: string;
+      bookType: 'CASH' | 'BILLING';
+      folder: string;
+      thickness: LaminateThickness;
+      designCode: string;
+      qtySheets: number;
+      ratePerSheet: number;
+    }): ActionResult<SalesQuotation> => {
+      const party = state.parties.find((p) => p.id === input.partyId);
+      if (!party) return { ok: false, error: 'Select a valid Party.' };
+      if (input.qtySheets <= 0 || input.ratePerSheet < 0) return { ok: false, error: 'Qty must be > 0.' };
+      const validD = new Date();
+      validD.setDate(validD.getDate() + 10);
+      const quote: SalesQuotation = {
+        id: makeId('qt'),
+        quoteNo: `INQ-ST-${Date.now().toString().slice(-5)}`,
+        date: todayIso(),
+        validUntil: validD.toISOString().slice(0, 10),
+        partyId: party.id,
+        partyName: party.name,
+        bookType: input.bookType,
+        folder: input.folder,
+        thickness: input.thickness,
+        designCode: input.designCode,
+        qtySheets: Math.round(input.qtySheets),
+        ratePerSheet: Number(input.ratePerSheet) || 0,
+        totalAmount: Math.round(input.qtySheets * (Number(input.ratePerSheet) || 0)),
+        status: 'Sent',
+      };
+      setState((prev) => ({ ...prev, quotations: [quote, ...prev.quotations] }));
+      return { ok: true, message: `Order Inquiry ${quote.quoteNo} created for ${party.name}.`, data: quote };
+    },
+    [state.parties]
+  );
+
+  // 9-Stage Dispatch Upgrade
+  const advanceOrderDispatchStage9 = useCallback(
+    (orderId: string, nextStage: DispatchStage9, linkedLoadQr?: string, linkedBundleNo?: string): ActionResult => {
+      const ord = state.orders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, error: 'Order not found.' };
+      const mappedLegacyStatus: WholesaleOrder['status'] =
+        nextStage === 'Dispatched' || nextStage === 'Delivered'
+          ? 'Dispatched'
+          : nextStage === 'Packing Completed' || nextStage === 'Ready to Dispatch'
+          ? 'Order Ready'
+          : 'Pending Picking';
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => {
+          if (o.id !== orderId) return o;
+          const loads = new Set(o.linkedLoadQrIds || []);
+          const bundles = new Set(o.linkedBundleNos || []);
+          if (linkedLoadQr?.trim()) loads.add(linkedLoadQr.trim().toUpperCase());
+          if (linkedBundleNo?.trim()) bundles.add(linkedBundleNo.trim().toUpperCase());
+          return {
+            ...o,
+            dispatchStage9: nextStage,
+            status: mappedLegacyStatus,
+            deliveredDate: nextStage === 'Delivered' ? todayIso() : o.deliveredDate,
+            linkedLoadQrIds: Array.from(loads),
+            linkedBundleNos: Array.from(bundles),
+          };
+        }),
+      }));
+      appendAuditLog('wholesale_orders', 'DISPATCH_STAGE_9', ord.orderNo, `Stage updated -> ${nextStage}`);
+      return { ok: true, message: `Order ${ord.orderNo} moved to "${nextStage}".` };
+    },
+    [state.orders, appendAuditLog]
+  );
+
+  // TallyPrime Integration
+  const saveTallyMapping = useCallback(
+    (input: Omit<TallyLedgerMapping, 'id'>): ActionResult => {
+      if (!input.erpEntityName.trim() || !input.tallyLedgerName.trim()) {
+        return { ok: false, error: 'ERP Entity Name and Tally Ledger Name are required.' };
+      }
+      const item: TallyLedgerMapping = { ...input, id: makeId('tm') };
+      setState((prev) => ({ ...prev, tallyMappings: [item, ...prev.tallyMappings] }));
+      appendAuditLog('tally_sync', 'TALLY_MAPPING_SAVED', item.erpEntityName, `Mapped -> ${item.tallyLedgerName}`);
+      return { ok: true, message: `Mapped ${item.erpEntityName} -> ${item.tallyLedgerName}.` };
+    },
+    [appendAuditLog]
+  );
+
+  const queueTallyVoucher = useCallback(
+    (input: {
+      voucherType: TallyVoucherType;
+      voucherNo: string;
+      date: string;
+      partyLedgerName: string;
+      counterLedgerName: string;
+      amount: number;
+      gstAmount: number;
+      narration: string;
+    }): ActionResult<TallySyncQueueItem> => {
+      const idempotencyKey = `ST-${input.voucherType.replace(/\s+/g, '').toUpperCase()}-${input.voucherNo.trim().toUpperCase()}`;
+      if (state.tallySyncQueue.some((t) => t.idempotencyKey === idempotencyKey)) {
+        return { ok: false, error: `Duplicate prevented: Voucher ${input.voucherNo} already exists in Tally sync queue.` };
+      }
+      const item: TallySyncQueueItem = {
+        id: makeId('tsq'),
+        idempotencyKey,
+        voucherType: input.voucherType,
+        voucherNo: input.voucherNo.trim().toUpperCase(),
+        date: input.date || todayIso(),
+        partyLedgerName: input.partyLedgerName.trim(),
+        counterLedgerName: input.counterLedgerName.trim(),
+        amount: Number(input.amount),
+        gstAmount: Number(input.gstAmount || 0),
+        narration: input.narration.trim() || `Somya Touch ERP ${input.voucherType} ${input.voucherNo}`,
+        status: 'Pending Approval',
+        retryCount: 0,
+      };
+      setState((prev) => ({ ...prev, tallySyncQueue: [item, ...prev.tallySyncQueue] }));
+      void appendImmutableTallySyncLogCloud(item);
+      appendAuditLog('tally_sync', 'VOUCHER_QUEUED', item.voucherNo, `${item.voucherType} ₹${item.amount} (Awaiting Financial Approval)`);
+      return { ok: true, message: `Voucher ${item.voucherNo} queued (Requires Financial Approval before sync).`, data: item };
+    },
+    [state.tallySyncQueue, appendAuditLog]
+  );
+
+  const approveTallyVoucher = useCallback(
+    (queueId: string, approver: string): ActionResult => {
+      const target = state.tallySyncQueue.find((t) => t.id === queueId);
+      if (!target) return { ok: false, error: 'Voucher not found.' };
+      const updated: TallySyncQueueItem = {
+        ...target,
+        status: 'Approved Ready',
+        approvedBy: approver,
+        approvedAt: todayIso(),
+      };
+      setState((prev) => ({
+        ...prev,
+        tallySyncQueue: prev.tallySyncQueue.map((t) => (t.id === queueId ? updated : t)),
+      }));
+      void appendImmutableTallySyncLogCloud(updated);
+      appendAuditLog('tally_sync', 'VOUCHER_APPROVED', target.voucherNo, `Financial sync approved by ${approver}`);
+      return { ok: true, message: `Voucher ${target.voucherNo} approved for TallyPrime sync.` };
+    },
+    [state.tallySyncQueue, appendAuditLog]
+  );
+
+  const recordTallyVerificationResult = useCallback(
+    (
+      queueId: string,
+      verified: boolean,
+      rawXml: string,
+      summary: string,
+      tallyVoucherNo?: string
+    ): ActionResult => {
+      const target = state.tallySyncQueue.find((t) => t.id === queueId);
+      if (!target) return { ok: false, error: 'Voucher not found.' };
+      if (!target.approvedBy) {
+        return { ok: false, error: 'Authorized financial approval is mandatory before marking sync.' };
+      }
+      const updated: TallySyncQueueItem = {
+        ...target,
+        status: verified ? 'Synced Verified' : 'Failed',
+        tallyVoucherNo: verified ? tallyVoucherNo || `TLY-${target.voucherNo}` : target.tallyVoucherNo,
+        lastError: verified ? undefined : summary,
+        retryCount: verified ? target.retryCount : target.retryCount + 1,
+        lastResponseXml: rawXml,
+        syncedAt: verified ? `${todayIso()} ${new Date().toTimeString().slice(0, 5)}` : undefined,
+      };
+      setState((prev) => ({
+        ...prev,
+        tallySyncQueue: prev.tallySyncQueue.map((t) => (t.id === queueId ? updated : t)),
+      }));
+      void appendImmutableTallySyncLogCloud(updated);
+      appendAuditLog('tally_sync', verified ? 'TALLY_VERIFIED' : 'TALLY_FAILED', target.voucherNo, summary);
+      return verified
+        ? { ok: true, message: `TallyPrime XML verified: ${summary}` }
+        : { ok: false, error: `Sync not marked complete: ${summary}` };
+    },
+    [state.tallySyncQueue, appendAuditLog]
+  );
+
+  // Employee & HR Management
+  const saveEmployee = useCallback(
+    (input: {
+      fullName: string;
+      department: string;
+      designation: string;
+      shift: 'Day' | 'Night' | 'General';
+      monthlySalary: number;
+      phone: string;
+      workAssigned: string;
+      performanceScore: number;
+    }): ActionResult<EmployeeRecord> => {
+      if (!input.fullName.trim() || !input.department.trim()) {
+        return { ok: false, error: 'Employee name and department are required.' };
+      }
+      const emp: EmployeeRecord = {
+        id: makeId('emp'),
+        empCode: `ST-EMP-${String(state.employees.length + 1).padStart(3, '0')}`,
+        fullName: input.fullName.trim(),
+        department: input.department.trim(),
+        designation: input.designation.trim() || 'Operator',
+        shift: input.shift,
+        monthlySalary: Math.max(0, Number(input.monthlySalary) || 0),
+        phone: input.phone.trim() || '-',
+        workAssigned: input.workAssigned.trim() || '-',
+        performanceScore: Math.min(100, Math.max(0, Number(input.performanceScore) || 90)),
+        active: true,
+        joinedDate: todayIso(),
+      };
+      setState((prev) => ({ ...prev, employees: [emp, ...prev.employees] }));
+      appendAuditLog('employees_hr', 'EMPLOYEE_ADDED', emp.empCode, `${emp.fullName} — ${emp.department}`);
+      return { ok: true, message: `Employee ${emp.fullName} (${emp.empCode}) added.`, data: emp };
+    },
+    [state.employees.length, appendAuditLog]
+  );
+
+  const markAttendance = useCallback(
+    (employeeId: string, date: string, status: AttendanceRecord['status'], overtimeHours: number): ActionResult => {
+      const emp = state.employees.find((e) => e.id === employeeId);
+      if (!emp) return { ok: false, error: 'Employee not found.' };
+      const d = date || todayIso();
+      setState((prev) => {
+        const filtered = prev.attendance.filter((a) => !(a.employeeId === employeeId && a.date === d));
+        const rec: AttendanceRecord = {
+          id: makeId('att'),
+          employeeId: emp.id,
+          employeeName: emp.fullName,
+          department: emp.department,
+          date: d,
+          status,
+          overtimeHours: Math.max(0, Number(overtimeHours) || 0),
+        };
+        return { ...prev, attendance: [rec, ...filtered] };
+      });
+      return { ok: true, message: `Attendance marked for ${emp.fullName}: ${status} (${d}).` };
+    },
+    [state.employees]
+  );
+
   // Backup / Restore / Reset
   const importJsonState = useCallback((jsonText: string): ActionResult => {
     try {
@@ -1803,10 +3203,7 @@ export function useErpStore() {
       ) {
         return { ok: false, error: 'Invalid Somya Touch ERP JSON backup file.' };
       }
-      setState({
-        ...createInitialSeedState(),
-        ...parsed,
-      });
+      setState(mergeWithSeedDefaults(parsed));
       return { ok: true, message: 'ERP JSON backup restored successfully.' };
     } catch {
       return { ok: false, error: 'Could not parse JSON file.' };
@@ -1816,16 +3213,78 @@ export function useErpStore() {
   const resetDemoData = useCallback((): ActionResult => {
     const fresh = createInitialSeedState();
     setState(fresh);
-    setCurrentUserId(fresh.users[0].id);
     return { ok: true, message: 'ERP reset to Somya Touch Morbi sample dataset.' };
   }, []);
+
+  const clearAllData = useCallback((): ActionResult => {
+    const clearedState: ErpState = {
+      users: state.users,
+      folders: [],
+      designs: [],
+      rawMaterials: [],
+      grns: [],
+      resinStock: { phenolicKg: 0, melamineKg: 0 },
+      resinBatches: [],
+      standardKraftSheets: 0,
+      impregnationRuns: [],
+      acRoomBatches: [],
+      climateLogs: [],
+      pressIssueSlips: [],
+      pressBatches: [],
+      qrStickers: [],
+      qcSortings: [],
+      warehouseStock: [],
+      orders: [],
+      purchaseOrders: [],
+      godownStocks: [],
+      godownMovements: [],
+      productionJobs: [],
+      bundles: [],
+      productionEvents: [],
+      qrScanLogs: [],
+      parties: [],
+      partyLedger: [],
+      quotations: [],
+      tallyMappings: [],
+      tallySyncQueue: [],
+      employees: [],
+      attendance: [],
+      auditLogs: [],
+    };
+    setState(clearedState);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clearedState));
+    } catch {
+      // ignore storage errors
+    }
+    if (auth.currentUser) {
+      setCloudSyncStatus('syncing');
+      void saveErpStateToCloud(
+        clearedState,
+        currentUser?.fullName || auth.currentUser.email || 'Admin'
+      ).then((res) => {
+        setCloudSyncStatus(res.ok ? 'synced' : 'error');
+      });
+    }
+    return {
+      ok: true,
+      message: 'सभी फैक्ट्री डेटा सफलतापूर्वक डिलीट कर दिया गया है। (All factory data permanently cleared.)',
+    };
+  }, [state.users, currentUser?.fullName]);
 
   return {
     state,
     currentUser,
-    login,
+    cloudUser,
+    authLoading,
+    cloudSyncStatus,
+    loginWithEmailPassword,
+    sendPasswordReset,
+    syncNowToCloud,
     logout,
     saveUser,
+    activateUserFirebaseLogin,
+    syncAllStaffLoginsToFirebase,
     deleteUser,
     createFolder,
     renameFolder,
@@ -1834,20 +3293,45 @@ export function useErpStore() {
     bulkImportDesigns,
     addRawMaterial,
     recordGrn,
+    createPurchaseOrder,
+    approvePurchaseOrder,
+    receivePurchaseOrder,
+    recordGodownMovement,
     createResinBatch,
     runImpregnationLineA,
     runImpregnationLineB,
     logClimateCheck,
     createPressIssueSlip,
+    createProductionJob13,
+    advanceProductionJobStep,
+    updateProductionJobStatus,
     createPressBatch,
     generateBlindQrStickers,
+    generateLoadQr50x25,
+    incrementQrPrintCount,
+    createProductionBundle,
+    dispatchBundlePartial,
+    logQrScanEvent,
+    addAuthorizedCorrection,
     advanceFinishingStage,
     submitSortingQc,
     createWholesaleOrder,
     pickAndWrapOrder,
     finalDispatchOrder,
+    advanceOrderDispatchStage9,
+    saveParty,
+    recordPartyLedgerTxn,
+    createQuotation,
+    saveTallyMapping,
+    queueTallyVoucher,
+    approveTallyVoucher,
+    recordTallyVerificationResult,
+    saveEmployee,
+    markAttendance,
+    appendAuditLog,
     importJsonState,
     resetDemoData,
+    clearAllData,
   };
 }
 

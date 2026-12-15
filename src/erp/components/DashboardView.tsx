@@ -1,524 +1,443 @@
 import React, { useMemo } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Boxes,
+  Clock,
   Factory,
+  FolderKanban,
   PackageCheck,
+  ShoppingCart,
   Snowflake,
-  Thermometer,
   Truck,
-  Warehouse,
+  Users,
 } from 'lucide-react';
-import { SHEET_GRADES, THICKNESSES, type ErpState, type ModuleId, type SheetGrade } from '../types';
-import { daysBetween, formatDateShort, formatInr } from '../exportUtils';
+import type { ErpState, ModuleId } from '../types';
+import { tx, type UiLanguage } from '../i18n';
 
 interface DashboardViewProps {
   state: ErpState;
   allowedModules: ModuleId[];
-  onNavigate: (module: ModuleId) => void;
+  onNavigate: (mod: ModuleId) => void;
+  lang?: UiLanguage;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   state,
   allowedModules,
   onNavigate,
+  lang = 'hi',
 }) => {
   const today = new Date().toISOString().slice(0, 10);
 
   const metrics = useMemo(() => {
-    const godownLooseSheets = state.warehouseStock.reduce(
-      (sum, w) => sum + w.godownLooseSheets,
+    const totalOrderedSheets = state.orders.reduce(
+      (sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0),
       0
     );
-    const orderReadySheets = state.warehouseStock.reduce(
-      (sum, w) => sum + w.orderReadySheets,
-      0
-    );
-    const totalPhysicalStock = godownLooseSheets + orderReadySheets;
+    const dispatchedSheets = state.orders
+      .filter((o) => o.status === 'Dispatched' || o.dispatchStage9 === 'Delivered')
+      .reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0);
 
-    const waitingOrders = state.orders.filter((o) => o.status === 'Order Ready');
-    const pendingPickingOrders = state.orders.filter((o) => o.status === 'Pending Picking');
+    const todayPressSheets = state.pressBatches
+      .filter((p) => p.date === today)
+      .reduce((s, p) => s + p.sheetsProduced, 0);
+    const totalOrders = state.orders.length;
+    const pendingOrders = state.orders.filter(
+      (o) => o.status !== 'Dispatched' && o.dispatchStage9 !== 'Delivered'
+    ).length;
+    const availableStock = state.warehouseStock.reduce((s, w) => s + w.godownLooseSheets, 0);
+    const readyDispatch = state.warehouseStock.reduce((s, w) => s + w.orderReadySheets, 0);
 
-    const acDesignSheets = state.acRoomBatches
-      .filter((b) => b.paperType === 'Design Paper')
-      .reduce((sum, b) => sum + b.availableSheets, 0);
-    const acTissueSheets = state.acRoomBatches
-      .filter((b) => b.paperType === 'Tissue/Overlay')
-      .reduce((sum, b) => sum + b.availableSheets, 0);
-    const agingAcBatches = state.acRoomBatches.filter(
-      (b) => b.availableSheets > 0 && daysBetween(b.productionDate) > 15
-    );
+    const pendingPos = state.purchaseOrders.filter((p) => p.status !== 'Received').length;
+    const acRoomSheets = state.acRoomBatches.reduce((s, b) => s + b.availableSheets, 0);
+    const activeDesigns = state.designs.filter((d) => d.status === 'Active').length;
+    const totalParties = state.parties.length;
+    const totalSuppliers = state.parties.filter((p) => p.partyType === 'Supplier').length;
 
-    const todaysProduction = state.pressBatches
-      .filter((b) => b.date === today)
-      .reduce((sum, b) => sum + b.sheetsProduced, 0);
-
-    // 5-Grade Distribution across all sorted loads
-    const gradeTotals: Record<SheetGrade, number> = {
-      'A Grade': 0,
-      'B Super': 0,
-      'B Grade': 0,
-      'C Grade': 0,
-      Bubble: 0,
-    };
-    let totalSortedAll = 0;
-    for (const q of state.qcSortings) {
-      for (const g of SHEET_GRADES) {
-        gradeTotals[g] += q.grades[g] || 0;
-        totalSortedAll += q.grades[g] || 0;
-      }
-    }
-    const aGradeYieldPct =
-      totalSortedAll > 0 ? Number(((gradeTotals['A Grade'] / totalSortedAll) * 100).toFixed(1)) : 0;
-
-    const productionByThickness = THICKNESSES.map((t) => {
-      const sheets = state.pressBatches
-        .filter((b) => b.thickness === t)
-        .reduce((sum, b) => sum + b.sheetsProduced, 0);
-      const loads = state.pressBatches.filter((b) => b.thickness === t).length;
-      return { thickness: t, sheets, loads };
+    // Production by Department
+    const deptMap = new Map<string, number>();
+    state.productionJobs.forEach((j) => {
+      deptMap.set(j.department, (deptMap.get(j.department) || 0) + (j.outputQty || j.inputQty));
     });
-    const maxThicknessSheets = Math.max(1, ...productionByThickness.map((x) => x.sheets));
+    const byDepartment = Array.from(deptMap.entries()).map(([dept, sheets]) => ({ dept, sheets }));
 
-    const folderSales = state.folders.map((f) => {
-      const folderOrders = state.orders.filter((o) => o.folder === f.name);
-      const value = folderOrders.reduce((s, o) => s + o.grandTotal, 0);
-      const godownSh = state.warehouseStock
-        .filter((w) => w.folder === f.name)
-        .reduce((s, w) => s + w.godownLooseSheets + w.orderReadySheets, 0);
-      return { folder: f.name, value, godownSh };
+    // Production by Press Machine
+    const pressMap = new Map<string, number>();
+    state.pressBatches.forEach((p) => {
+      const key = p.pressNo.includes('#2') || p.pressNo.includes('02') ? 'Press-02 (12 DL)' : 'Press-01 (14 DL)';
+      pressMap.set(key, (pressMap.get(key) || 0) + p.sheetsProduced);
     });
-    const maxFolderValue = Math.max(1, ...folderSales.map((f) => f.value));
+    const byPress = Array.from(pressMap.entries()).map(([press, sheets]) => ({ press, sheets }));
 
-    const lowStockMaterials = state.rawMaterials.filter((m) => m.stockQty <= m.reorderLevel);
-    const latestClimate = state.climateLogs[0];
+    // Thickness breakdown
+    const thicknessMap = new Map<string, number>();
+    state.pressBatches.forEach((p) => {
+      thicknessMap.set(p.thickness, (thicknessMap.get(p.thickness) || 0) + p.sheetsProduced);
+    });
+    const byThickness = ['0.72mm', '0.82mm', '0.92mm'].map((t) => ({
+      thickness: t,
+      sheets: thicknessMap.get(t) || 0,
+    }));
+
+    const lowStockCount =
+      state.rawMaterials.filter((m) => m.stockQty <= m.reorderLevel).length +
+      state.godownStocks.filter((g) => g.availableQty <= g.reorderLevel).length;
 
     return {
-      godownLooseSheets,
-      orderReadySheets,
-      totalPhysicalStock,
-      waitingOrders,
-      pendingPickingCount: pendingPickingOrders.length,
-      acDesignSheets,
-      acTissueSheets,
-      agingAcBatches,
-      todaysProduction,
-      gradeTotals,
-      totalSortedAll,
-      aGradeYieldPct,
-      productionByThickness,
-      maxThicknessSheets,
-      folderSales,
-      maxFolderValue,
-      lowStockMaterials,
-      latestClimate,
+      totalOrderedSheets,
+      dispatchedSheets,
+      todayPressSheets,
+      totalOrders,
+      pendingOrders,
+      availableStock,
+      readyDispatch,
+      pendingPos,
+      acRoomSheets,
+      activeDesigns,
+      totalParties,
+      totalSuppliers,
+      byDepartment,
+      byPress,
+      byThickness,
+      lowStockCount,
     };
   }, [state, today]);
 
-  const canGo = (m: ModuleId) => allowedModules.includes(m);
+  const maxDept = Math.max(1, ...metrics.byDepartment.map((d) => d.sheets));
+  const maxPress = Math.max(1, ...metrics.byPress.map((p) => p.sheets));
+
+  const kpiCards: {
+    label: string;
+    value: string;
+    sub: string;
+    icon: React.ComponentType<{ className?: string }>;
+    target?: ModuleId;
+    accent?: boolean;
+  }[] = [
+    {
+      label: tx(lang, 'आज का उत्पादन', "Today's Production"),
+      value: `${metrics.todayPressSheets.toLocaleString('en-IN')} ${tx(lang, 'शीट', 'Sh')}`,
+      sub: `${state.productionJobs.length} ${tx(lang, 'सक्रिय जॉब्स', 'active 13-step jobs')}`,
+      icon: Factory,
+      target: 'production_workflow',
+      accent: true,
+    },
+    {
+      label: tx(lang, 'कुल ऑर्डर शीट्स', 'Total Ordered Sheets'),
+      value: `${metrics.totalOrderedSheets.toLocaleString('en-IN')} ${tx(lang, 'शीट', 'Sh')}`,
+      sub: `${metrics.dispatchedSheets.toLocaleString('en-IN')} ${tx(lang, 'डिस्पैच हो चुकीं', 'dispatched')}`,
+      icon: Truck,
+      target: 'wholesale_orders',
+    },
+    {
+      label: tx(lang, 'कुल ऑर्डर / पेंडिंग', 'Total / Pending Orders'),
+      value: `${metrics.totalOrders} / ${metrics.pendingOrders}`,
+      sub: tx(lang, '9-चरण डिस्पैच ट्रैकिंग', '9-stage dispatch tracking'),
+      icon: PackageCheck,
+      target: 'wholesale_orders',
+    },
+    {
+      label: tx(lang, 'उपलब्ध स्टॉक (गोदाम)', 'Available Stock'),
+      value: `${metrics.availableStock.toLocaleString('en-IN')} ${tx(lang, 'शीट', 'Sh')}`,
+      sub: `${metrics.lowStockCount} ${tx(lang, 'लो-स्टॉक अलर्ट', 'low stock alerts')}`,
+      icon: Boxes,
+      target: 'inventory_godowns',
+    },
+    {
+      label: tx(lang, 'डिस्पैच हेतु तैयार', 'Ready Dispatch'),
+      value: `${metrics.readyDispatch.toLocaleString('en-IN')} ${tx(lang, 'शीट', 'Sh')}`,
+      sub: `${state.bundles.length} ${tx(lang, 'QR बंडल तैयार', 'QR bundles packed')}`,
+      icon: PackageCheck,
+      target: 'qr_traceability',
+    },
+    {
+      label: tx(lang, 'परचेज ऑर्डर (PO / GRN)', 'Purchase Orders (PO)'),
+      value: `${state.purchaseOrders.length} PO`,
+      sub: `${metrics.pendingPos} ${tx(lang, 'लंबित', 'active')} · ${state.grns.length} GRN`,
+      icon: ShoppingCart,
+      target: 'purchase_mgmt',
+    },
+    {
+      label: tx(lang, 'AC रूम ट्रीटेड पेपर', 'AC Room Treated Stock'),
+      value: `${metrics.acRoomSheets.toLocaleString('en-IN')} ${tx(lang, 'शीट', 'Sh')}`,
+      sub: `${state.acRoomBatches.length} ${tx(lang, 'सक्रिय बैच', 'AC batches')}`,
+      icon: Snowflake,
+      target: 'impregnation_ac',
+    },
+    {
+      label: tx(lang, 'डिज़ाइन व पार्टी मास्टर', 'Designs & Parties'),
+      value: `${metrics.activeDesigns} / ${metrics.totalParties}`,
+      sub: `${state.folders.length} ${tx(lang, 'फोल्डर', 'folders')} · ${metrics.totalSuppliers} ${tx(lang, 'सप्लायर', 'suppliers')}`,
+      icon: metrics.activeDesigns > 0 ? FolderKanban : Users,
+      target: 'design_master',
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* Header Row */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-200 pb-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-700">
-            Executive Dashboard · Morbi, Gujarat Manufacturing Unit
+            Somya Touch Laminate Pvt. Ltd. · Morbi, Gujarat
           </p>
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-slate-900">
-            Somya Touch Laminate Pvt. Ltd.
+            {tx(lang, 'मुख्य फैक्ट्री डैशबोर्ड (SOMYA TOUCH ERP)', 'Executive Manufacturing Dashboard')}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Live 3-bucket physical stock, AC Room treated decor balance, press output, 5-grade sorting yield, and wholesale dispatch.
-          </p>
-        </div>
-
-        {metrics.latestClimate && (
-          <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 shadow-xs">
-            <Thermometer className="h-4 w-4 shrink-0 text-amber-600" />
-            <div className="text-xs">
-              <span className="font-semibold text-slate-800">AC Room</span>
-              <span className="mx-1.5 text-slate-300">·</span>
-              <span className="font-mono font-semibold tabular-nums text-slate-900">
-                {metrics.latestClimate.temperatureC}°C / {metrics.latestClimate.humidityPercent}% RH
-              </span>
-              <span className="mx-1.5 text-slate-300">·</span>
-              <span
-                className={
-                  metrics.latestClimate.status === 'Optimal'
-                    ? 'font-medium text-emerald-700'
-                    : 'font-medium text-amber-700'
-                }
-              >
-                {metrics.latestClimate.status}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 5 Executive KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Godown Loose Stock
-            </span>
-            <Warehouse className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
-              {metrics.godownLooseSheets.toLocaleString('en-IN')}
-            </span>
-            <span className="text-xs font-medium text-slate-500">Sh</span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">Free unpacked sheets for orders</p>
-        </div>
-
-        <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
-              Order Ready Stock
-            </span>
-            <Truck className="h-4 w-4 text-amber-700" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold tabular-nums text-amber-900">
-              {metrics.orderReadySheets.toLocaleString('en-IN')}
-            </span>
-            <span className="text-xs font-medium text-amber-800">Sh</span>
-          </div>
-          <p className="mt-2 text-xs text-amber-900/80">
-            {metrics.waitingOrders.length} wrapped order{metrics.waitingOrders.length === 1 ? '' : 's'} waiting for truck
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 text-white shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-              Total Physical Stock
-            </span>
-            <Boxes className="h-4 w-4 text-amber-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold tabular-nums text-white">
-              {metrics.totalPhysicalStock.toLocaleString('en-IN')}
-            </span>
-            <span className="text-xs font-medium text-slate-300">Sh</span>
-          </div>
-          <p className="mt-2 text-xs text-slate-300">Godown Loose + Order Ready</p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              AC Room Design Stock
-            </span>
-            <Snowflake className="h-4 w-4 text-sky-600" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
-              {metrics.acDesignSheets.toLocaleString('en-IN')}
-            </span>
-            <span className="text-xs font-medium text-slate-500">Sh</span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Tissue: <span className="font-mono font-semibold text-slate-700">{metrics.acTissueSheets}</span>
-            {metrics.agingAcBatches.length > 0 && (
-              <span className="ml-1.5 font-semibold text-amber-700">
-                · {metrics.agingAcBatches.length} &gt;15d
-              </span>
+          <p className="mt-1 text-xs text-slate-600">
+            {tx(
+              lang,
+              'खरीद, 4-गोदाम स्टॉक, 13-चरणीय उत्पादन, 50×25mm QR, पार्टी डायरेक्टरी और डिस्पैच का लाइव विवरण',
+              'Live plant visibility across Purchase, 4 Godowns, 13-Step Production, 50×25mm QR, Party Directory & Dispatch'
             )}
           </p>
         </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Today&apos;s Press &amp; A-Yield
-            </span>
-            <Factory className="h-4 w-4 text-slate-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
-              {metrics.todaysProduction.toLocaleString('en-IN')}
-            </span>
-            <span className="text-xs font-semibold text-emerald-700 font-mono">
-              {metrics.aGradeYieldPct}% A-Gr
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Std Kraft Store: <span className="font-mono font-semibold text-slate-700">{state.standardKraftSheets.toLocaleString('en-IN')}</span> sh
-          </p>
-        </div>
-      </div>
-
-      {/* 3 Visual Charts Row */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* 1. Thickness-wise Production */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                Thickness-Wise Production
-              </h2>
-              <p className="text-xs text-slate-500">0.72mm · 0.82mm · 0.92mm Hot Press output</p>
-            </div>
-            {canGo('hot_press') && (
-              <button
-                type="button"
-                onClick={() => onNavigate('hot_press')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
-              >
-                Press <ArrowRight className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-          <div className="mt-5 space-y-4">
-            {metrics.productionByThickness.map((row) => {
-              const pct = Math.round((row.sheets / metrics.maxThicknessSheets) * 100);
-              return (
-                <div key={row.thickness}>
-                  <div className="mb-1 flex items-baseline justify-between text-xs">
-                    <span className="font-mono font-bold text-slate-900">
-                      {row.thickness}{' '}
-                      <span className="font-sans font-normal text-slate-400">
-                        ({row.loads} load{row.loads === 1 ? '' : 's'})
-                      </span>
-                    </span>
-                    <span className="font-mono font-semibold text-slate-900">
-                      {row.sheets.toLocaleString('en-IN')} sh
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full ${
-                        row.thickness === '0.92mm'
-                          ? 'bg-slate-900'
-                          : row.thickness === '0.82mm'
-                          ? 'bg-amber-600'
-                          : 'bg-slate-500'
-                      }`}
-                      style={{ width: `${Math.max(row.sheets > 0 ? 8 : 0, pct)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 2. 5-Grade Sorting Distribution */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                5-Grade Sorting Distribution
-              </h2>
-              <p className="text-xs text-slate-500">
-                {metrics.totalSortedAll.toLocaleString('en-IN')} sorted sheets reconciled
-              </p>
-            </div>
-            {canGo('sorting_qc') && (
-              <button
-                type="button"
-                onClick={() => onNavigate('sorting_qc')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
-              >
-                QC <ArrowRight className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-          <div className="mt-5 space-y-3">
-            {SHEET_GRADES.map((grade) => {
-              const qty = metrics.gradeTotals[grade];
-              const pct =
-                metrics.totalSortedAll > 0
-                  ? Number(((qty / metrics.totalSortedAll) * 100).toFixed(1))
-                  : 0;
-              const barColor =
-                grade === 'A Grade'
-                  ? 'bg-emerald-600'
-                  : grade === 'B Super'
-                  ? 'bg-sky-600'
-                  : grade === 'B Grade'
-                  ? 'bg-amber-500'
-                  : grade === 'C Grade'
-                  ? 'bg-slate-500'
-                  : 'bg-rose-600';
-              return (
-                <div key={grade} className="grid grid-cols-12 items-center gap-2 text-xs">
-                  <span className="col-span-3 font-semibold text-slate-700">{grade}</span>
-                  <div className="col-span-6 h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <span className="col-span-3 text-right font-mono font-semibold tabular-nums text-slate-900">
-                    {qty} ({pct}%)
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 3. Folder / Brand-Wise Sales */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                Folder / Brand-Wise Sales
-              </h2>
-              <p className="text-xs text-slate-500">Order value (₹) &amp; physical stock</p>
-            </div>
-            {canGo('wholesale_orders') && (
-              <button
-                type="button"
-                onClick={() => onNavigate('wholesale_orders')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
-              >
-                Orders <ArrowRight className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-          <div className="mt-4 space-y-2.5 max-h-56 overflow-y-auto pr-1">
-            {metrics.folderSales.map((row) => {
-              const pct = row.value > 0 ? Math.round((row.value / metrics.maxFolderValue) * 100) : 0;
-              return (
-                <div key={row.folder} className="grid grid-cols-12 items-center gap-2 text-xs">
-                  <div className="col-span-4 truncate font-semibold text-slate-800">
-                    {row.folder}
-                  </div>
-                  <div className="col-span-4 h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-full rounded-full bg-amber-600"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="col-span-4 text-right font-mono tabular-nums text-slate-900">
-                    {row.value > 0 ? formatInr(row.value) : `${row.godownSh} sh`}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Actionable Tables: Waiting for Vehicle + Low Stock / AC Ageing */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <div className="flex items-center gap-2">
-              <PackageCheck className="h-4 w-4 text-amber-600" />
-              <div>
-                <h3 className="font-display text-sm font-semibold text-slate-900">
-                  Wrapped Orders Waiting for Truck Arrival
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {metrics.pendingPickingCount} order(s) pending Godown picking
-                </p>
-              </div>
-            </div>
-            {canGo('wholesale_orders') && (
-              <button
-                type="button"
-                onClick={() => onNavigate('wholesale_orders')}
-                className="text-xs font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
-              >
-                Dispatch Board →
-              </button>
-            )}
-          </div>
-          {metrics.waitingOrders.length === 0 ? (
-            <div className="px-5 py-8 text-center text-xs text-slate-500">
-              No wrapped orders currently waiting at Loading Bay.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {metrics.waitingOrders.map((ord) => {
-                const waitDays = ord.wrappingDate ? daysBetween(ord.wrappingDate) : 0;
-                const totalSh = ord.items.reduce((s, i) => s + i.quantity, 0);
-                return (
-                  <div key={ord.id} className="flex items-center justify-between gap-4 px-5 py-3.5">
-                    <div>
-                      <div className="text-sm font-semibold text-slate-900">
-                        {ord.orderNo} · {ord.partyName}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {ord.folder} · {totalSh} sheets ({ord.bundlesCount} bundles) · Wrapped{' '}
-                        {ord.wrappingDate ? formatDateShort(ord.wrappingDate) : '-'}
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-mono text-xs font-bold text-amber-800">
-                        Waiting: {waitDays} Day{waitDays === 1 ? '' : 's'}
-                      </div>
-                      <div className="font-mono text-xs text-slate-600">
-                        {formatInr(ord.grandTotal)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {allowedModules.includes('production_workflow') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('production_workflow')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-2 font-semibold text-white hover:bg-slate-800"
+            >
+              <Factory className="h-3.5 w-3.5 text-amber-400" />
+              {tx(lang, '13-चरण उत्पादन खोलें', 'Open 13-Step Floor')}
+            </button>
+          )}
+          {allowedModules.includes('qr_traceability') && (
+            <button
+              type="button"
+              onClick={() => onNavigate('qr_traceability')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              {tx(lang, '50×25mm QR स्टूडियो', '50×25mm QR Studio')}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
+      </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <div>
-              <h3 className="font-display text-sm font-semibold text-slate-900">
-                Store Low Stock &amp; AC Room &gt;15d Ageing Alerts
-              </h3>
-              <p className="text-xs text-slate-500">
-                Action items across Kraft Godown, Dry Paper Store &amp; AC Room
-              </p>
-            </div>
-            {canGo('impregnation_ac') && (
-              <button
-                type="button"
-                onClick={() => onNavigate('impregnation_ac')}
-                className="text-xs font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap shrink-0"
+      {/* 8 Enterprise Operational KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          const clickable = card.target && allowedModules.includes(card.target);
+          return (
+            <button
+              key={card.label}
+              type="button"
+              disabled={!clickable}
+              onClick={() => clickable && card.target && onNavigate(card.target)}
+              className={`group rounded-xl border p-4 text-left transition-all ${
+                card.accent
+                  ? 'border-slate-900 bg-[#0F172A] text-white'
+                  : 'border-slate-200 bg-white text-slate-900 hover:border-amber-400'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-wider ${
+                    card.accent ? 'text-amber-400' : 'text-slate-500'
+                  }`}
+                >
+                  {card.label}
+                </span>
+                <Icon
+                  className={`h-4 w-4 ${
+                    card.accent ? 'text-amber-400' : 'text-slate-400 group-hover:text-amber-600'
+                  }`}
+                />
+              </div>
+              <div className="mt-2.5 font-display text-2xl font-bold tabular-nums tracking-tight">
+                {card.value}
+              </div>
+              <div
+                className={`mt-1.5 text-[11px] tabular-nums ${
+                  card.accent ? 'text-slate-300' : 'text-slate-500'
+                }`}
               >
-                Dryers &amp; AC →
-              </button>
+                {card.sub}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Production Analytics: By Department + By Press Machine + By Thickness */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Production by Department */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              {tx(lang, 'विभाग अनुसार उत्पादन', 'Production by Department')}
+            </h2>
+            <span className="font-mono text-[11px] text-slate-500">13-Step Floor</span>
+          </div>
+          <div className="mt-4 space-y-3">
+            {metrics.byDepartment.length === 0 ? (
+              <p className="py-4 text-xs text-slate-400">
+                {tx(lang, 'अभी कोई उत्पादन जॉब दर्ज नहीं है।', 'No production jobs logged yet.')}
+              </p>
+            ) : (
+              metrics.byDepartment.map((row) => (
+                <div key={row.dept}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-700">{row.dept}</span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      {row.sheets.toLocaleString('en-IN')} {tx(lang, 'शीट', 'sh')}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-[#0F172A]"
+                      style={{ width: `${Math.max(8, Math.round((row.sheets / maxDept) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+              ))
             )}
           </div>
-          <div className="divide-y divide-slate-100">
-            {metrics.agingAcBatches.map((batch) => (
-              <div
-                key={batch.id}
-                className="flex items-center justify-between gap-4 bg-amber-50/50 px-5 py-3 text-xs"
-              >
-                <div>
-                  <div className="font-semibold text-slate-900">
-                    AC Ageing: {batch.designCode} — {batch.designName} ({batch.folder})
+        </div>
+
+        {/* Production by Press Machine */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              {tx(lang, 'प्रेस मशीन अनुसार उत्पादन', 'Production by Press Machine')}
+            </h2>
+            <span className="font-mono text-[11px] text-slate-500">Hot Press</span>
+          </div>
+          <div className="mt-4 space-y-4">
+            {metrics.byPress.length === 0 ? (
+              <p className="py-2 text-xs text-slate-400">
+                {tx(lang, 'अभी कोई प्रेस बैच दर्ज नहीं है।', 'No press batches logged yet.')}
+              </p>
+            ) : (
+              metrics.byPress.map((row) => (
+                <div key={row.press}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-800">{row.press}</span>
+                    <span className="font-mono font-bold text-amber-700 tabular-nums">
+                      {row.sheets.toLocaleString('en-IN')} {tx(lang, 'शीट', 'Sheets')}
+                    </span>
                   </div>
-                  <div className="text-slate-600">
-                    Batch {batch.batchId} · {batch.availableSheets} sh available
+                  <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-amber-600"
+                      style={{ width: `${Math.max(12, Math.round((row.sheets / maxPress) * 100))}%` }}
+                    />
                   </div>
                 </div>
-                <span className="font-mono font-bold text-amber-800 shrink-0">
-                  {daysBetween(batch.productionDate)} Days Old
-                </span>
+              ))
+            )}
+
+            <div className="mt-5 border-t border-slate-100 pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                {tx(lang, 'मोटाई अनुसार विभाजन', 'Thickness Split')}
               </div>
-            ))}
-            {metrics.lowStockMaterials.map((item) => (
-              <div key={item.id} className="flex items-center justify-between gap-4 px-5 py-3 text-xs">
-                <div>
-                  <div className="font-semibold text-slate-900">{item.name}</div>
-                  <div className="text-slate-500">
-                    {item.storageZone} · {item.rollBatchNo || item.sku}
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                {metrics.byThickness.map((t) => (
+                  <div key={t.thickness} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-center">
+                    <div className="font-mono text-[11px] font-semibold text-slate-500">{t.thickness}</div>
+                    <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 tabular-nums">
+                      {t.sheets}
+                    </div>
                   </div>
-                </div>
-                <div className="text-right font-mono shrink-0">
-                  <div className="font-bold text-rose-700">
-                    {item.stockQty} {item.unit}
-                  </div>
-                  <div className="text-[11px] text-slate-400">Min {item.reorderLevel}</div>
-                </div>
+                ))}
               </div>
-            ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Activities & Audit Feed */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="font-display text-sm font-bold text-slate-900">
+              {tx(lang, 'हाल की गतिविधियाँ (Recent Activities)', 'Recent Factory Activities')}
+            </h2>
+            <Clock className="h-4 w-4 text-slate-400" />
+          </div>
+          <div className="mt-3 divide-y divide-slate-100 max-h-64 overflow-y-auto">
+            {state.auditLogs.length === 0 ? (
+              <p className="py-4 text-xs text-slate-400">
+                {tx(lang, 'अभी कोई गतिविधि दर्ज नहीं है।', 'No recent factory activity yet.')}
+              </p>
+            ) : (
+              state.auditLogs.slice(0, 6).map((log) => (
+                <div key={log.id} className="py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-slate-900">{log.entityRef}</span>
+                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">{log.timestamp}</span>
+                  </div>
+                  <p className="mt-0.5 text-slate-600 leading-snug">{log.details}</p>
+                  <div className="mt-0.5 text-[10px] text-slate-400">
+                    {log.actorName} · {log.action}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Low Stock & Resin Tank Strip */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-900">
+              {tx(lang, 'रेज़िन टैंक और AC रूम स्थिति', 'Resin Tanks & AC Room Stock')}
+            </span>
+            <span className="font-mono text-[11px] text-slate-500">Live Plant Stock</span>
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-3 text-xs">
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">Phenolic Tank</div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {state.resinStock.phenolicKg.toLocaleString('en-IN')} KG
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">Melamine Tank</div>
+              <div className="mt-1 font-mono text-base font-bold text-slate-900 tabular-nums">
+                {state.resinStock.melamineKg.toLocaleString('en-IN')} KG
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">AC Room Treated</div>
+              <div className="mt-1 font-mono text-base font-bold text-amber-700 tabular-nums">
+                {state.acRoomBatches.reduce((s, b) => s + b.availableSheets, 0).toLocaleString('en-IN')} Sh
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+              {tx(lang, 'लो-स्टॉक चेतावनी (Low Stock Alerts)', 'Low Stock Alerts')}
+            </span>
+            <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+              {metrics.lowStockCount} {tx(lang, 'आइटम', 'items')}
+            </span>
+          </div>
+          <div className="mt-2.5 space-y-1.5 text-xs">
+            {state.rawMaterials
+              .filter((m) => m.stockQty <= m.reorderLevel)
+              .slice(0, 3)
+              .map((m) => (
+                <div key={m.id} className="flex items-center justify-between rounded-lg bg-amber-50/70 px-3 py-1.5">
+                  <span className="font-medium text-slate-800 truncate">{m.name}</span>
+                  <span className="font-mono font-semibold text-amber-800 tabular-nums shrink-0 ml-2">
+                    {m.stockQty} / {m.reorderLevel} {m.unit}
+                  </span>
+                </div>
+              ))}
+            {metrics.lowStockCount === 0 && (
+              <p className="text-slate-500 py-2">
+                {tx(lang, 'सभी कच्चे माल और गोदाम स्टॉक पर्याप्त स्तर पर हैं।', 'All raw material and godown levels are healthy.')}
+              </p>
+            )}
           </div>
         </div>
       </div>

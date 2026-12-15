@@ -1,0 +1,546 @@
+// SOMYA TOUCH ERP — Production PostgreSQL Schema (30 Core Manufacturing & Accounting Tables)
+// Company: Somya Touch Laminate Pvt. Ltd., Morbi, Gujarat, India
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  name        String
+  nameHi      String
+  description String?
+  permissions Permission[]
+  users       User[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("roles")
+}
+
+model Permission {
+  id        String   @id @default(cuid())
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  moduleKey String
+  canView   Boolean  @default(false)
+  canCreate Boolean  @default(false)
+  canEdit   Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  canApprove Boolean @default(false)
+
+  @@unique([roleId, moduleKey])
+  @@index([roleId])
+  @@map("permissions")
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String
+  fullName     String
+  phone        String?
+  roleId       String
+  role         Role          @relation(fields: [roleId], references: [id])
+  department   String?
+  active       Boolean       @default(true)
+  auditLogs    AuditLog[]
+  qrScanLogs   QrScanLog[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([roleId])
+  @@map("users")
+}
+
+model Party {
+  id                String       @id @default(cuid())
+  code              String       @unique
+  name              String
+  partyType         String       // dealer, wholesaler, customer, supplier
+  gstin             String?
+  city              String
+  state             String       @default("Gujarat")
+  phone             String?
+  billingMode       String       @default("BOTH") // CASH, BILLING, BOTH
+  creditLimit       Decimal      @default(0) @db.Decimal(14, 2)
+  cashOutstanding   Decimal      @default(0) @db.Decimal(14, 2)
+  billOutstanding   Decimal      @default(0) @db.Decimal(14, 2)
+  tallyLedgerName   String?
+  salesOrders       SalesOrder[]
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([partyType, city])
+  @@map("parties")
+}
+
+model ProductCategory {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  folder    String
+  products  Product[]
+  createdAt DateTime  @default(now())
+
+  @@map("product_categories")
+}
+
+model Product {
+  id              String          @id @default(cuid())
+  designCode      String
+  designName      String
+  categoryId      String
+  category        ProductCategory @relation(fields: [categoryId], references: [id])
+  thickness       String          // 0.72mm, 0.82mm, 0.92mm, 1.00mm
+  finish          String          // SF, HG/SMT, Structure
+  standardRate    Decimal         @db.Decimal(12, 2)
+  tissueRequired  Boolean         @default(true)
+  status          String          @default("ACTIVE")
+  stocks          Stock[]
+  salesItems      SalesItem[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([designCode, thickness, finish])
+  @@index([designCode])
+  @@map("products")
+}
+
+model Warehouse {
+  id        String          @id @default(cuid())
+  code      String          @unique // STOCK_GODOWN, ROLL_GODOWN, RAW_MATERIAL_GODOWN, AC_ROOM
+  name      String
+  nameHi    String
+  tempRange String?
+  stocks    Stock[]
+  movements StockMovement[]
+  createdAt DateTime        @default(now())
+
+  @@map("warehouses")
+}
+
+model Stock {
+  id            String    @id @default(cuid())
+  warehouseId   String
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id])
+  productId     String?
+  product       Product?  @relation(fields: [productId], references: [id])
+  category      String
+  designNo      String?
+  thickness     String?
+  batchNo       String
+  location      String
+  availableQty  Decimal   @db.Decimal(12, 2)
+  reservedQty   Decimal   @default(0) @db.Decimal(12, 2)
+  damagedQty    Decimal   @default(0) @db.Decimal(12, 2)
+  reorderLevel  Decimal   @default(0) @db.Decimal(12, 2)
+  unit          String    @default("SHEETS")
+  updatedAt     DateTime  @updatedAt
+
+  @@index([warehouseId, designNo, batchNo])
+  @@map("stock")
+}
+
+model StockMovement {
+  id           String    @id @default(cuid())
+  warehouseId  String
+  warehouse    Warehouse @relation(fields: [warehouseId], references: [id])
+  movementType String    // IN, OUT, TRANSFER, ADJUSTMENT, DAMAGED, RESERVED
+  batchNo      String
+  designNo     String?
+  quantity     Decimal   @db.Decimal(12, 2)
+  referenceNo  String?
+  performedBy  String
+  remarks      String?
+  createdAt    DateTime  @default(now())
+
+  @@index([warehouseId, createdAt])
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id             String          @id @default(cuid())
+  code           String          @unique
+  name           String
+  supplierType   String          // CHEMICAL, DESIGN_ROLL, CONTROL, RAW_MATERIAL
+  gstin          String?
+  phone          String?
+  city           String?
+  outstanding    Decimal         @default(0) @db.Decimal(14, 2)
+  tallyLedger    String?
+  purchaseOrders PurchaseOrder[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id               String         @id @default(cuid())
+  poNumber         String         @unique
+  supplierId       String
+  supplier         Supplier       @relation(fields: [supplierId], references: [id])
+  purchaseCategory String         // CHEMICAL, DESIGN_ROLL, CONTROL, RAW_MATERIAL
+  expectedDelivery DateTime
+  subtotal         Decimal        @db.Decimal(14, 2)
+  gstAmount        Decimal        @db.Decimal(14, 2)
+  totalAmount      Decimal        @db.Decimal(14, 2)
+  status           String         @default("PENDING_APPROVAL") // PENDING_APPROVAL, APPROVED, RECEIVED, CANCELLED
+  approvedBy       String?
+  approvedAt       DateTime?
+  items            PurchaseItem[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([supplierId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseItem {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  materialName    String
+  quantity        Decimal       @db.Decimal(12, 2)
+  unit            String
+  rate            Decimal       @db.Decimal(12, 2)
+  gstPercent      Decimal       @db.Decimal(5, 2)
+  lineTotal       Decimal       @db.Decimal(14, 2)
+
+  @@index([purchaseOrderId])
+  @@map("purchase_items")
+}
+
+model ProductionJob {
+  id             String           @id @default(cuid())
+  jobNo          String           @unique
+  productionDate DateTime
+  currentStep    Int              // 1..13 (MD Paper Order -> Dispatch)
+  department     String
+  productName    String
+  designNo       String
+  thickness      String
+  inputQty       Int
+  outputQty      Int              @default(0)
+  rejectedQty    Int              @default(0)
+  employeeName   String
+  pressNo        String?
+  startTime      DateTime?
+  endTime        DateTime?
+  status         String           @default("IN_PROGRESS") // IN_PROGRESS, ON_HOLD, TRANSFERRED, APPROVED, COMPLETED
+  remarks        String?
+  loads          ProductionLoad[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([productionDate, currentStep, status])
+  @@map("production_jobs")
+}
+
+model ProductionLoad {
+  id             String                    @id @default(cuid())
+  loadNo         String                    @unique // e.g. ST-P01-261215-001
+  jobId          String?
+  job            ProductionJob?            @relation(fields: [jobId], references: [id])
+  productionDate DateTime
+  pressNo        String
+  designNo       String
+  category       String
+  thickness      String
+  finish         String
+  rollNo         String?
+  paperBatch     String?
+  chemicalBatch  String?
+  employeeName   String
+  supervisorName String
+  inputQty       Int
+  outputQty      Int
+  rejectedQty    Int                       @default(0)
+  materials      ProductionLoadMaterial[]
+  events         ProductionEvent[]
+  qrCodes        ProductionQrCode[]
+  bundles        ProductionBundle[]
+  qualityChecks  ProductionQualityCheck[]
+  packings       ProductionPacking[]
+  dispatchLinks  ProductionDispatchLink[]
+  createdAt      DateTime                  @default(now())
+
+  @@index([productionDate, pressNo, designNo])
+  @@map("production_loads")
+}
+
+model ProductionLoadMaterial {
+  id           String         @id @default(cuid())
+  loadId       String
+  load         ProductionLoad @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  materialType String         // KRAFT_PAPER, DESIGN_PAPER, TISSUE, PHENOLIC_RESIN, MELAMINE_RESIN
+  batchOrRoll  String
+  quantityUsed Decimal        @db.Decimal(12, 2)
+  unit         String
+
+  @@index([loadId])
+  @@map("production_load_materials")
+}
+
+model ProductionEvent {
+  id          String         @id @default(cuid())
+  loadId      String
+  load        ProductionLoad @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  eventType   String         // STEP_CHANGE, HOLD, RESUME, QC_PASS, PACKING, DISPATCH, AUTHORIZED_CORRECTION
+  department  String
+  actorName   String
+  details     String
+  isImmutable Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+
+  @@index([loadId, createdAt])
+  @@map("production_events")
+}
+
+model ProductionQrCode {
+  id            String         @id @default(cuid())
+  qrId          String         @unique // ST-P01-261215-001
+  opaqueToken   String         @unique // STL-XXXX-XXX (for confidential blind mode)
+  secureUrl     String
+  loadId        String
+  load          ProductionLoad @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  labelSizeMm   String         @default("50x25")
+  printCount    Int            @default(1)
+  lastPrintedAt DateTime       @default(now())
+  scanLogs      QrScanLog[]
+  createdAt     DateTime       @default(now())
+
+  @@index([loadId])
+  @@map("production_qr_codes")
+}
+
+model ProductionBundle {
+  id             String                   @id @default(cuid())
+  bundleNo       String                   @unique // ST-P01-261215-001-B01
+  parentLoadId   String
+  parentLoad     ProductionLoad           @relation(fields: [parentLoadId], references: [id], onDelete: Cascade)
+  bundleQty      Int
+  designNo       String
+  thickness      String
+  packingDate    DateTime
+  dispatchStatus String                   @default("PACKED") // PACKED, PARTIAL_DISPATCH, DISPATCHED
+  dispatchLinks  ProductionDispatchLink[]
+  createdAt      DateTime                 @default(now())
+
+  @@index([parentLoadId, dispatchStatus])
+  @@map("production_bundles")
+}
+
+model ProductionQualityCheck {
+  id              String         @id @default(cuid())
+  loadId          String
+  load            ProductionLoad @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  gradeA          Int            @default(0)
+  gradeBSuper     Int            @default(0)
+  gradeB          Int            @default(0)
+  gradeC          Int            @default(0)
+  bubble          Int            @default(0)
+  micrometerMm    Decimal        @db.Decimal(5, 2)
+  flexibilityPass Boolean        @default(true)
+  inspectorName   String
+  remarks         String?
+  checkedAt       DateTime       @default(now())
+
+  @@index([loadId])
+  @@map("production_quality_checks")
+}
+
+model ProductionPacking {
+  id           String         @id @default(cuid())
+  loadId       String
+  load         ProductionLoad @relation(fields: [loadId], references: [id], onDelete: Cascade)
+  wrappingType String
+  bundleCount  Int
+  totalSheets  Int
+  packedBy     String
+  packedAt     DateTime       @default(now())
+
+  @@index([loadId])
+  @@map("production_packing")
+}
+
+model SalesOrder {
+  id              String                   @id @default(cuid())
+  orderNo         String                   @unique
+  partyId         String
+  party           Party                    @relation(fields: [partyId], references: [id])
+  orderDate       DateTime
+  transactionMode String                   // CASH or BILLING
+  subtotal        Decimal                  @db.Decimal(14, 2)
+  gstAmount       Decimal                  @db.Decimal(14, 2)
+  grandTotal      Decimal                  @db.Decimal(14, 2)
+  paidAmount      Decimal                  @default(0) @db.Decimal(14, 2)
+  dispatchStage   String                   @default("ORDER_RECEIVED") // 9-stage dispatch workflow
+  items           SalesItem[]
+  dispatches      Dispatch[]
+  dispatchLinks   ProductionDispatchLink[]
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  @@index([partyId, transactionMode, dispatchStage])
+  @@map("sales_orders")
+}
+
+model SalesItem {
+  id           String     @id @default(cuid())
+  salesOrderId String
+  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product?   @relation(fields: [productId], references: [id])
+  designNo     String
+  thickness    String
+  finish       String
+  grade        String
+  quantity     Int
+  rate         Decimal    @db.Decimal(12, 2)
+  lineTotal    Decimal    @db.Decimal(14, 2)
+
+  @@index([salesOrderId])
+  @@map("sales_items")
+}
+
+model Dispatch {
+  id            String                   @id @default(cuid())
+  challanNo     String                   @unique
+  salesOrderId  String
+  salesOrder    SalesOrder               @relation(fields: [salesOrderId], references: [id])
+  stage         String                   // 9 stages: Order Received .. Delivered
+  vehicleNo     String?
+  transportName String?
+  driverPhone   String?
+  dispatchedAt  DateTime?
+  deliveredAt   DateTime?
+  links         ProductionDispatchLink[]
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  @@index([salesOrderId, stage])
+  @@map("dispatches")
+}
+
+model ProductionDispatchLink {
+  id           String            @id @default(cuid())
+  loadId       String
+  load         ProductionLoad    @relation(fields: [loadId], references: [id])
+  bundleId     String?
+  bundle       ProductionBundle? @relation(fields: [bundleId], references: [id])
+  salesOrderId String
+  salesOrder   SalesOrder        @relation(fields: [salesOrderId], references: [id])
+  dispatchId   String?
+  dispatch     Dispatch?         @relation(fields: [dispatchId], references: [id])
+  sheetsLinked Int
+  createdAt    DateTime          @default(now())
+
+  @@index([loadId, bundleId, salesOrderId])
+  @@map("production_dispatch_links")
+}
+
+model Employee {
+  id            String       @id @default(cuid())
+  empCode       String       @unique
+  fullName      String
+  department    String
+  designation   String
+  shift         String       // Day, Night, General
+  monthlySalary Decimal      @db.Decimal(12, 2)
+  phone         String?
+  workAssigned  String?
+  performance   Int          @default(90)
+  active        Boolean      @default(true)
+  attendances   Attendance[]
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([department, shift])
+  @@map("employees")
+}
+
+model Attendance {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date       DateTime
+  status     String   // PRESENT, ABSENT, HALF_DAY, LEAVE
+  overtimeHr Decimal  @default(0) @db.Decimal(4, 2)
+  remarks    String?
+
+  @@unique([employeeId, date])
+  @@index([date])
+  @@map("attendance")
+}
+
+model TallyMapping {
+  id              String   @id @default(cuid())
+  erpEntityType   String   // PARTY, SUPPLIER, SALES_LEDGER, PURCHASE_LEDGER, GST_CGST, GST_SGST, GST_IGST
+  erpEntityCode   String
+  tallyLedgerName String
+  gstRatePercent  Decimal? @db.Decimal(5, 2)
+  voucherType     String?
+  active          Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([erpEntityType, erpEntityCode])
+  @@map("tally_mappings")
+}
+
+model TallySyncLog {
+  id                String   @id @default(cuid())
+  idempotencyKey    String   @unique
+  voucherType       String   // Sales, Purchase, Receipt, Payment, Credit Note, Debit Note
+  erpReferenceNo    String
+  tallyVoucherNo    String?
+  approvedBy        String
+  amount            Decimal  @db.Decimal(14, 2)
+  status            String   // QUEUED, SYNCED_VERIFIED, FAILED, RETRYING
+  xmlRequestDigest  String
+  tallyResponseXml  String?
+  errorMessage      String?
+  retryCount        Int      @default(0)
+  syncedAt          DateTime?
+  createdAt         DateTime @default(now())
+
+  @@index([voucherType, status])
+  @@map("tally_sync_logs")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  actorName  String
+  actorRole  String
+  moduleKey  String
+  action     String
+  entityRef  String?
+  details    String
+  createdAt  DateTime @default(now())
+
+  @@index([moduleKey, createdAt])
+  @@map("audit_logs")
+}
+
+model QrScanLog {
+  id           String           @id @default(cuid())
+  qrCodeId     String
+  qrCode       ProductionQrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+  scannedById  String?
+  scannedBy    User?            @relation(fields: [scannedById], references: [id])
+  scannerName  String
+  scanSource   String           // CAMERA, MANUAL_SEARCH, DISPATCH_SCAN
+  deviceLabel  String?
+  scannedAt    DateTime         @default(now())
+
+  @@index([qrCodeId, scannedAt])
+  @@map("qr_scan_logs")
+}
