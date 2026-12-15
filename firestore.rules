@@ -1,0 +1,792 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Security Primitives (Single-Company Somya Touch Laminate Pvt. Ltd.)
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isOwnerAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'vbpatel9921@gmail.com';
+    }
+
+    function isActiveTeamMember() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/teamMembers/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/teamMembers/$(request.auth.uid)).data.active == true;
+    }
+
+    function isAdmin() {
+      return isOwnerAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
+        (isActiveTeamMember() && get(/databases/$(database)/documents/teamMembers/$(request.auth.uid)).data.role == 'admin');
+    }
+
+    function isOrderManager() {
+      return isAdmin() ||
+        (isActiveTeamMember() && get(/databases/$(database)/documents/teamMembers/$(request.auth.uid)).data.role == 'dispatch');
+    }
+
+    function isCompanyMember() {
+      return isAdmin() || isActiveTeamMember();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'role', 'warehouseName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role in ['staff', 'manager'] &&
+        (!('warehouseName' in data) || (data.warehouseName is string && data.warehouseName.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role in ['admin', 'dispatch', 'sorting', 'press'] &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'barcode', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'mfgDate', 'loadNo', 'rackLocation', 'totalSheets',
+          'availableSheets', 'readySheets', 'dispatchedSheets', 'reorderLevel',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'barcode', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'mfgDate', 'mfgTime', 'loadNo', 'rackLocation', 'totalSheets',
+          'availableSheets', 'readySheets', 'dispatchedSheets', 'reorderLevel',
+          'status', 'grade', 'pressPlanId', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 && data.barcode.matches('^[A-Z0-9\\-_]+$') &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.designName is string && data.designName.size() >= 1 && data.designName.size() <= 100 &&
+        data.finish is string && data.finish.size() >= 1 && data.finish.size() <= 40 &&
+        data.thickness is string && data.thickness.size() >= 1 && data.thickness.size() <= 25 &&
+        data.sheetSize is string && data.sheetSize.size() >= 1 && data.sheetSize.size() <= 30 &&
+        isValidDateStr(data.mfgDate) &&
+        (!('mfgTime' in data) || (data.mfgTime is string && data.mfgTime.size() <= 10)) &&
+        data.loadNo is string && data.loadNo.size() >= 2 && data.loadNo.size() <= 40 &&
+        data.rackLocation is string && data.rackLocation.size() >= 1 && data.rackLocation.size() <= 40 &&
+        data.totalSheets is int && data.totalSheets >= 0 && data.totalSheets <= 1000000 &&
+        data.availableSheets is int && data.availableSheets >= 0 && data.availableSheets <= 1000000 &&
+        data.readySheets is int && data.readySheets >= 0 && data.readySheets <= 1000000 &&
+        data.dispatchedSheets is int && data.dispatchedSheets >= 0 && data.dispatchedSheets <= 1000000 &&
+        data.reorderLevel is int && data.reorderLevel >= 0 && data.reorderLevel <= 100000 &&
+        data.status in ['in_stock', 'low_stock', 'out_of_stock'] &&
+        (!('grade' in data) || data.grade in ['A', 'B_SUPER', 'B', 'C', 'BABAL']) &&
+        (!('pressPlanId' in data) || (data.pressPlanId is string && data.pressPlanId.size() <= 128)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIssueOrder(data) {
+      return data.keys().hasAll([
+          'ownerId', 'orderNo', 'partyName', 'priority', 'status',
+          'items', 'totalRequestedSheets', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'orderNo', 'partyName', 'city', 'contactPhone', 'transportName',
+          'orderDate', 'orderTime', 'priority', 'status',
+          'items', 'totalRequestedSheets', 'notes', 'dueDate', 'createdByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.orderNo is string && data.orderNo.size() >= 3 && data.orderNo.size() <= 40 &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 120 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 30)) &&
+        (!('transportName' in data) || (data.transportName is string && data.transportName.size() <= 80)) &&
+        (!('orderDate' in data) || (data.orderDate is string && data.orderDate.size() <= 10)) &&
+        (!('orderTime' in data) || (data.orderTime is string && data.orderTime.size() <= 10)) &&
+        data.priority in ['normal', 'urgent'] &&
+        data.status in ['pending', 'ready', 'dispatched', 'cancelled'] &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 15 && data.items[0] is map &&
+        data.totalRequestedSheets is int && data.totalRequestedSheets >= 1 && data.totalRequestedSheets <= 100000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 10)) &&
+        (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReadyBatch(data) {
+      return data.keys().hasAll([
+          'ownerId', 'stockItemId', 'barcode', 'designCode', 'designName',
+          'finish', 'thickness', 'mfgDate', 'loadNo', 'quantity',
+          'bundleCount', 'stagingBay', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'stockItemId', 'issueOrderId', 'orderNo', 'barcode',
+          'designCode', 'designName', 'finish', 'thickness', 'mfgDate',
+          'loadNo', 'quantity', 'bundleCount', 'stagingBay', 'partyName',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.stockItemId) &&
+        (!('issueOrderId' in data) || (data.issueOrderId is string && data.issueOrderId.size() <= 128)) &&
+        (!('orderNo' in data) || (data.orderNo is string && data.orderNo.size() <= 40)) &&
+        data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.designName is string && data.designName.size() >= 1 && data.designName.size() <= 100 &&
+        data.finish is string && data.finish.size() >= 1 && data.finish.size() <= 40 &&
+        data.thickness is string && data.thickness.size() >= 1 && data.thickness.size() <= 25 &&
+        isValidDateStr(data.mfgDate) &&
+        data.loadNo is string && data.loadNo.size() >= 2 && data.loadNo.size() <= 40 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 100000 &&
+        data.bundleCount is int && data.bundleCount >= 1 && data.bundleCount <= 10000 &&
+        data.stagingBay is string && data.stagingBay.size() >= 1 && data.stagingBay.size() <= 40 &&
+        (!('partyName' in data) || (data.partyName is string && data.partyName.size() <= 120)) &&
+        data.status in ['ready', 'dispatched', 'returned'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDispatchRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'challanNo', 'partyName', 'stockItemId', 'barcode',
+          'designCode', 'designName', 'finish', 'thickness', 'mfgDate',
+          'loadNo', 'quantity', 'source', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'challanNo', 'partyName', 'vehicleNo', 'driverName',
+          'stockItemId', 'readyBatchId', 'issueOrderId', 'barcode',
+          'designCode', 'designName', 'finish', 'thickness', 'mfgDate',
+          'loadNo', 'quantity', 'source', 'notes', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.challanNo is string && data.challanNo.size() >= 2 && data.challanNo.size() <= 40 &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 120 &&
+        (!('vehicleNo' in data) || (data.vehicleNo is string && data.vehicleNo.size() <= 40)) &&
+        (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 80)) &&
+        isValidId(data.stockItemId) &&
+        (!('readyBatchId' in data) || (data.readyBatchId is string && data.readyBatchId.size() <= 128)) &&
+        (!('issueOrderId' in data) || (data.issueOrderId is string && data.issueOrderId.size() <= 128)) &&
+        data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.designName is string && data.designName.size() >= 1 && data.designName.size() <= 100 &&
+        data.finish is string && data.finish.size() >= 1 && data.finish.size() <= 40 &&
+        data.thickness is string && data.thickness.size() >= 1 && data.thickness.size() <= 25 &&
+        isValidDateStr(data.mfgDate) &&
+        data.loadNo is string && data.loadNo.size() >= 2 && data.loadNo.size() <= 40 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 100000 &&
+        data.source in ['ready_material', 'direct_stock'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+          'ownerId', 'stockItemId', 'type', 'barcode', 'designCode',
+          'loadNo', 'mfgDate', 'quantity', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'stockItemId', 'type', 'barcode', 'designCode',
+          'loadNo', 'mfgDate', 'quantity', 'referenceNo', 'note', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.stockItemId) &&
+        data.type in ['stock_in', 'marked_ready', 'returned_to_stock', 'dispatched', 'adjustment'] &&
+        data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.loadNo is string && data.loadNo.size() >= 2 && data.loadNo.size() <= 40 &&
+        isValidDateStr(data.mfgDate) &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 100000 &&
+        (!('referenceNo' in data) || (data.referenceNo is string && data.referenceNo.size() <= 60)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 250)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDesignMaster(data) {
+      return data.keys().hasAll([
+          'ownerId', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'defaultReorderLevel', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'defaultRack', 'defaultReorderLevel', 'category',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.designName is string && data.designName.size() >= 1 && data.designName.size() <= 100 &&
+        data.finish is string && data.finish.size() >= 1 && data.finish.size() <= 40 &&
+        data.thickness is string && data.thickness.size() >= 1 && data.thickness.size() <= 25 &&
+        data.sheetSize is string && data.sheetSize.size() >= 1 && data.sheetSize.size() <= 30 &&
+        (!('defaultRack' in data) || (data.defaultRack is string && data.defaultRack.size() <= 40)) &&
+        data.defaultReorderLevel is int && data.defaultReorderLevel >= 0 && data.defaultReorderLevel <= 100000 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMasterSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'finishes', 'thicknesses', 'sheetSizes', 'categories', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'finishes', 'thicknesses', 'sheetSizes', 'categories', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.finishes is list && data.finishes.size() >= 1 && data.finishes.size() <= 60 && data.finishes[0] is string &&
+        data.thicknesses is list && data.thicknesses.size() >= 1 && data.thicknesses.size() <= 60 && data.thicknesses[0] is string &&
+        data.sheetSizes is list && data.sheetSizes.size() >= 1 && data.sheetSizes.size() <= 60 && data.sheetSizes[0] is string &&
+        data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 60 && data.categories[0] is string &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPressPlan(data) {
+      return data.keys().hasAll([
+          'ownerId', 'planNo', 'loadNo', 'pressMachine', 'shift', 'mfgDate',
+          'barcode', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'plannedSheets', 'stickersPrinted', 'gradeASheets',
+          'gradeBSheets', 'rejectSheets', 'status', 'postedToStock',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'planNo', 'loadNo', 'pressMachine', 'shift', 'mfgDate',
+          'pressTime', 'sortingTime', 'operatorName',
+          'barcode', 'designCode', 'designName', 'finish', 'thickness',
+          'sheetSize', 'plannedSheets', 'stickersPrinted', 'gradeASheets',
+          'gradeBSuperSheets', 'gradeBSheets', 'gradeCSheets', 'gradeBabalSheets',
+          'rejectSheets', 'status', 'postedToStock',
+          'gradeAStockId', 'gradeBSuperStockId', 'gradeBStockId',
+          'gradeCStockId', 'gradeBabalStockId',
+          'rackLocationA', 'rackLocationBSuper', 'rackLocationB',
+          'rackLocationC', 'rackLocationBabal',
+          'sorterName', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.planNo is string && data.planNo.size() >= 2 && data.planNo.size() <= 40 &&
+        data.loadNo is string && data.loadNo.size() >= 2 && data.loadNo.size() <= 40 &&
+        data.pressMachine is string && data.pressMachine.size() >= 1 && data.pressMachine.size() <= 40 &&
+        data.shift in ['Day', 'Night'] &&
+        isValidDateStr(data.mfgDate) &&
+        (!('pressTime' in data) || (data.pressTime is string && data.pressTime.size() <= 10)) &&
+        (!('sortingTime' in data) || (data.sortingTime is string && data.sortingTime.size() <= 10)) &&
+        (!('operatorName' in data) || (data.operatorName is string && data.operatorName.size() <= 80)) &&
+        data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64 && data.barcode.matches('^[A-Z0-9\\-_]+$') &&
+        data.designCode is string && data.designCode.size() >= 1 && data.designCode.size() <= 40 &&
+        data.designName is string && data.designName.size() >= 1 && data.designName.size() <= 100 &&
+        data.finish is string && data.finish.size() >= 1 && data.finish.size() <= 40 &&
+        data.thickness is string && data.thickness.size() >= 1 && data.thickness.size() <= 25 &&
+        data.sheetSize is string && data.sheetSize.size() >= 1 && data.sheetSize.size() <= 30 &&
+        data.plannedSheets is int && data.plannedSheets >= 1 && data.plannedSheets <= 100000 &&
+        data.stickersPrinted is int && data.stickersPrinted >= 0 && data.stickersPrinted <= 100000 &&
+        data.gradeASheets is int && data.gradeASheets >= 0 && data.gradeASheets <= 100000 &&
+        (!('gradeBSuperSheets' in data) || (data.gradeBSuperSheets is int && data.gradeBSuperSheets >= 0 && data.gradeBSuperSheets <= 100000)) &&
+        data.gradeBSheets is int && data.gradeBSheets >= 0 && data.gradeBSheets <= 100000 &&
+        (!('gradeCSheets' in data) || (data.gradeCSheets is int && data.gradeCSheets >= 0 && data.gradeCSheets <= 100000)) &&
+        (!('gradeBabalSheets' in data) || (data.gradeBabalSheets is int && data.gradeBabalSheets >= 0 && data.gradeBabalSheets <= 100000)) &&
+        data.rejectSheets is int && data.rejectSheets >= 0 && data.rejectSheets <= 100000 &&
+        data.status in ['planned', 'sticker_printed', 'sorting', 'sorted'] &&
+        data.postedToStock is bool &&
+        (!('gradeAStockId' in data) || (data.gradeAStockId is string && data.gradeAStockId.size() <= 128)) &&
+        (!('gradeBSuperStockId' in data) || (data.gradeBSuperStockId is string && data.gradeBSuperStockId.size() <= 128)) &&
+        (!('gradeBStockId' in data) || (data.gradeBStockId is string && data.gradeBStockId.size() <= 128)) &&
+        (!('gradeCStockId' in data) || (data.gradeCStockId is string && data.gradeCStockId.size() <= 128)) &&
+        (!('gradeBabalStockId' in data) || (data.gradeBabalStockId is string && data.gradeBabalStockId.size() <= 128)) &&
+        (!('rackLocationA' in data) || (data.rackLocationA is string && data.rackLocationA.size() <= 40)) &&
+        (!('rackLocationBSuper' in data) || (data.rackLocationBSuper is string && data.rackLocationBSuper.size() <= 40)) &&
+        (!('rackLocationB' in data) || (data.rackLocationB is string && data.rackLocationB.size() <= 40)) &&
+        (!('rackLocationC' in data) || (data.rackLocationC is string && data.rackLocationC.size() <= 40)) &&
+        (!('rackLocationBabal' in data) || (data.rackLocationBabal is string && data.rackLocationBabal.size() <= 40)) &&
+        (!('sorterName' in data) || (data.sorterName is string && data.sorterName.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRawMaterialItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'category', 'itemCode', 'name', 'rollOrBatchNo', 'supplierName',
+          'unit', 'openingQty', 'inwardQty', 'usedQty', 'availableQty',
+          'reorderLevel', 'ratePerUnit', 'status', 'receivedDate', 'storageLocation',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'category', 'itemCode', 'name', 'rollOrBatchNo', 'supplierName',
+          'unit', 'openingQty', 'inwardQty', 'usedQty', 'availableQty',
+          'reorderLevel', 'ratePerUnit', 'status', 'receivedDate', 'receivedTime',
+          'storageLocation', 'designCode', 'gsm', 'widthMm', 'shadeLot',
+          'lengthMeters', 'chemicalType', 'packaging',
+          'acPaperType', 'sheetSize', 'resinPercent', 'volatilePercent', 'expiryDate', 'roomTemp',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.category in ['design_roll', 'kraft_roll', 'chemical', 'ac_room', 'sada_khoda', 'other_rm'] &&
+        data.itemCode is string && data.itemCode.size() >= 1 && data.itemCode.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.rollOrBatchNo is string && data.rollOrBatchNo.size() >= 1 && data.rollOrBatchNo.size() <= 50 &&
+        data.supplierName is string && data.supplierName.size() <= 120 &&
+        data.unit in ['kg', 'mtr', 'ltr', 'roll', 'drum', 'bag', 'sheet'] &&
+        data.openingQty is number && data.openingQty >= 0 && data.openingQty <= 10000000 &&
+        data.inwardQty is number && data.inwardQty >= 0 && data.inwardQty <= 10000000 &&
+        data.usedQty is number && data.usedQty >= 0 && data.usedQty <= 10000000 &&
+        data.availableQty is number && data.availableQty >= 0 && data.availableQty <= 10000000 &&
+        data.reorderLevel is number && data.reorderLevel >= 0 && data.reorderLevel <= 10000000 &&
+        data.ratePerUnit is number && data.ratePerUnit >= 0 && data.ratePerUnit <= 10000000 &&
+        data.status in ['in_stock', 'low_stock', 'out_of_stock'] &&
+        isValidDateStr(data.receivedDate) &&
+        (!('receivedTime' in data) || (data.receivedTime is string && data.receivedTime.size() <= 10)) &&
+        data.storageLocation is string && data.storageLocation.size() >= 1 && data.storageLocation.size() <= 50 &&
+        (!('designCode' in data) || (data.designCode is string && data.designCode.size() <= 40)) &&
+        (!('gsm' in data) || (data.gsm is string && data.gsm.size() <= 25)) &&
+        (!('widthMm' in data) || (data.widthMm is string && data.widthMm.size() <= 25)) &&
+        (!('shadeLot' in data) || (data.shadeLot is string && data.shadeLot.size() <= 40)) &&
+        (!('lengthMeters' in data) || (data.lengthMeters is number && data.lengthMeters >= 0 && data.lengthMeters <= 10000000)) &&
+        (!('chemicalType' in data) || (data.chemicalType is string && data.chemicalType.size() <= 40)) &&
+        (!('packaging' in data) || (data.packaging is string && data.packaging.size() <= 40)) &&
+        (!('acPaperType' in data) || data.acPaperType in ['treated_design', 'treated_kraft', 'treated_overlay', 'balance_paper']) &&
+        (!('sheetSize' in data) || (data.sheetSize is string && data.sheetSize.size() <= 30)) &&
+        (!('resinPercent' in data) || (data.resinPercent is string && data.resinPercent.size() <= 20)) &&
+        (!('volatilePercent' in data) || (data.volatilePercent is string && data.volatilePercent.size() <= 20)) &&
+        (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 10)) &&
+        (!('roomTemp' in data) || (data.roomTemp is string && data.roomTemp.size() <= 30)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRawMaterialTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'rawMaterialId', 'category', 'type', 'itemCode', 'itemName',
+          'rollOrBatchNo', 'unit', 'quantity', 'ratePerUnit', 'totalValue',
+          'txDate', 'supplierOrOperator', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'rawMaterialId', 'category', 'type', 'itemCode', 'itemName',
+          'rollOrBatchNo', 'unit', 'quantity', 'ratePerUnit', 'totalValue',
+          'txDate', 'txTime', 'department', 'pressPlanNo', 'designCode', 'shift',
+          'supplierOrOperator', 'billOrSlipNo', 'notes', 'createdAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.rawMaterialId) &&
+        data.category in ['design_roll', 'kraft_roll', 'chemical', 'ac_room', 'sada_khoda', 'other_rm'] &&
+        data.type in ['inward', 'usage', 'return', 'adjustment'] &&
+        data.itemCode is string && data.itemCode.size() >= 1 && data.itemCode.size() <= 40 &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 120 &&
+        data.rollOrBatchNo is string && data.rollOrBatchNo.size() >= 1 && data.rollOrBatchNo.size() <= 50 &&
+        data.unit in ['kg', 'mtr', 'ltr', 'roll', 'drum', 'bag', 'sheet'] &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 10000000 &&
+        data.ratePerUnit is number && data.ratePerUnit >= 0 && data.ratePerUnit <= 10000000 &&
+        data.totalValue is number && data.totalValue >= 0 && data.totalValue <= 1000000000 &&
+        isValidDateStr(data.txDate) &&
+        (!('txTime' in data) || (data.txTime is string && data.txTime.size() <= 10)) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 60)) &&
+        (!('pressPlanNo' in data) || (data.pressPlanNo is string && data.pressPlanNo.size() <= 40)) &&
+        (!('designCode' in data) || (data.designCode is string && data.designCode.size() <= 40)) &&
+        (!('shift' in data) || data.shift in ['Day', 'Night']) &&
+        data.supplierOrOperator is string && data.supplierOrOperator.size() >= 1 && data.supplierOrOperator.size() <= 100 &&
+        (!('billOrSlipNo' in data) || (data.billOrSlipNo is string && data.billOrSlipNo.size() <= 50)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStockAccountEntry(data) {
+      return data.keys().hasAll([
+          'ownerId', 'voucherNo', 'entryType', 'category', 'partyName',
+          'entryDate', 'amount', 'paidAmount', 'paymentMode', 'paymentStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'voucherNo', 'entryType', 'category', 'partyName',
+          'billNo', 'entryDate', 'entryTime', 'quantity', 'unit', 'rate',
+          'amount', 'paidAmount', 'paymentMode', 'paymentStatus',
+          'linkedMaterialName', 'notes', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.voucherNo is string && data.voucherNo.size() >= 2 && data.voucherNo.size() <= 40 &&
+        data.entryType in ['purchase', 'payment', 'expense', 'sale_bill', 'opening_balance'] &&
+        data.category in ['design_roll', 'kraft_roll', 'chemical', 'finished_sheets', 'general'] &&
+        data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 120 &&
+        (!('billNo' in data) || (data.billNo is string && data.billNo.size() <= 50)) &&
+        isValidDateStr(data.entryDate) &&
+        (!('entryTime' in data) || (data.entryTime is string && data.entryTime.size() <= 10)) &&
+        (!('quantity' in data) || (data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000)) &&
+        (!('unit' in data) || (data.unit is string && data.unit.size() <= 20)) &&
+        (!('rate' in data) || (data.rate is number && data.rate >= 0 && data.rate <= 10000000)) &&
+        data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+        data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 1000000000 &&
+        data.paymentMode in ['cash', 'bank_neft', 'upi', 'cheque', 'credit'] &&
+        data.paymentStatus in ['paid', 'partial', 'pending'] &&
+        (!('linkedMaterialName' in data) || (data.linkedMaterialName is string && data.linkedMaterialName.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 350)) &&
+        (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Admin registry (read-only from client)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, write: if false;
+    }
+
+    // Authorized Somya Touch Company Team Members (Admin-only management; members can read own role)
+    match /teamMembers/{memberId} {
+      allow get: if isValidId(memberId) && (isOwner(memberId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(memberId) &&
+        isValidTeamMember(incoming()) &&
+        incoming().uid == memberId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(memberId) &&
+        isValidTeamMember(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active', 'updatedAt']);
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // Operator profiles (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isCompanyMember() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().role == 'staff' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'warehouseName', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Shared Single-Company Laminate Stock Loads & Inventory
+    match /stockItems/{itemId} {
+      allow get: if isValidId(itemId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(itemId) &&
+        isValidStockItem(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(itemId) &&
+        isValidStockItem(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalSheets', 'availableSheets', 'readySheets', 'dispatchedSheets', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['designName', 'rackLocation', 'reorderLevel', 'notes', 'status', 'updatedAt'])
+        );
+      allow delete: if isCompanyMember() && isValidId(itemId);
+    }
+
+    // Customer / Dealer Order Management
+    match /issueOrders/{orderId} {
+      allow get: if isValidId(orderId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(orderId) &&
+        isValidIssueOrder(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(orderId) &&
+        isValidIssueOrder(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().orderNo == existing().orderNo &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOrderManager() ||
+          (existing().status in ['pending', 'ready'] && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'partyName', 'city', 'contactPhone', 'transportName',
+              'orderDate', 'orderTime', 'priority', 'status',
+              'items', 'totalRequestedSheets', 'notes', 'dueDate', 'updatedAt'
+            ])
+          ))
+        );
+      allow delete: if isOrderManager() && isValidId(orderId);
+    }
+
+    // Ready Material (Redi Matriyal) staging records
+    match /readyBatches/{readyId} {
+      allow get: if isValidId(readyId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(readyId) &&
+        isValidReadyBatch(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'ready' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/stockItems/$(incoming().stockItemId));
+      allow update: if isCompanyMember() &&
+        isValidId(readyId) &&
+        isValidReadyBatch(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().stockItemId == existing().stockItemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status == 'ready' && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['stagingBay', 'partyName', 'updatedAt'])
+          ))
+        );
+      allow delete: if isValidId(readyId) && isAdmin();
+    }
+
+    // Immutable Dispatch Challan Ledger
+    match /dispatches/{dispatchId} {
+      allow get: if isValidId(dispatchId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(dispatchId) &&
+        isValidDispatchRecord(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/stockItems/$(incoming().stockItemId));
+      allow update: if false;
+      allow delete: if isValidId(dispatchId) && isAdmin();
+    }
+
+    // Immutable Stock Movement Audit Trail
+    match /stockMovements/{movementId} {
+      allow get: if isValidId(movementId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(movementId) &&
+        isValidStockMovement(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/stockItems/$(incoming().stockItemId));
+      allow update: if false;
+      allow delete: if isValidId(movementId) && isAdmin();
+    }
+
+    // Reusable Laminate Design Master Catalog
+    match /designMasters/{designId} {
+      allow get: if isValidId(designId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(designId) &&
+        isValidDesignMaster(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(designId) &&
+        isValidDesignMaster(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'designCode', 'designName', 'finish', 'thickness', 'sheetSize',
+            'defaultRack', 'defaultReorderLevel', 'category', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isCompanyMember() && isValidId(designId);
+    }
+
+    // Shared Custom Master Attribute Lists (Thicknesses, Finishes, Sizes, Categories)
+    match /masterSettings/{settingsId} {
+      allow get: if isValidId(settingsId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(settingsId) &&
+        isValidMasterSettings(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(settingsId) &&
+        isValidMasterSettings(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'finishes', 'thicknesses', 'sheetSizes', 'categories', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(settingsId) && isAdmin();
+    }
+
+    // Hot-Press Production Planning & QC Sorting (5 Grades + Reject)
+    match /pressPlans/{planId} {
+      allow get: if isValidId(planId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(planId) &&
+        isValidPressPlan(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().postedToStock == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(planId) &&
+        isValidPressPlan(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().planNo == existing().planNo &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['stickersPrinted', 'status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'gradeASheets', 'gradeBSuperSheets', 'gradeBSheets', 'gradeCSheets',
+            'gradeBabalSheets', 'rejectSheets', 'status', 'sortingTime',
+            'rackLocationA', 'rackLocationBSuper', 'rackLocationB',
+            'rackLocationC', 'rackLocationBabal', 'sorterName', 'notes', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'gradeASheets', 'gradeBSuperSheets', 'gradeBSheets', 'gradeCSheets',
+            'gradeBabalSheets', 'rejectSheets', 'status', 'sortingTime', 'postedToStock',
+            'gradeAStockId', 'gradeBSuperStockId', 'gradeBStockId',
+            'gradeCStockId', 'gradeBabalStockId',
+            'rackLocationA', 'rackLocationBSuper', 'rackLocationB',
+            'rackLocationC', 'rackLocationBabal', 'sorterName', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isCompanyMember() && isValidId(planId);
+    }
+
+    // Raw Material Stock (Design Paper Rolls, Kraft Paper Rolls, Chemicals, Overlay/Other)
+    match /rawMaterials/{itemId} {
+      allow get: if isValidId(itemId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(itemId) &&
+        isValidRawMaterialItem(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(itemId) &&
+        isValidRawMaterialItem(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOrderManager() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'inwardQty', 'usedQty', 'availableQty', 'ratePerUnit', 'status', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'itemCode', 'name', 'rollOrBatchNo', 'supplierName', 'unit',
+            'reorderLevel', 'ratePerUnit', 'status', 'receivedDate', 'receivedTime',
+            'storageLocation', 'designCode', 'gsm', 'widthMm', 'shadeLot',
+            'lengthMeters', 'chemicalType', 'packaging',
+            'acPaperType', 'sheetSize', 'resinPercent', 'volatilePercent', 'expiryDate', 'roomTemp',
+            'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isOrderManager() && isValidId(itemId);
+    }
+
+    // Immutable Raw Material Inward & Production Usage (Using) Ledger
+    match /rmTransactions/{txId} {
+      allow get: if isValidId(txId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(txId) &&
+        isValidRawMaterialTransaction(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/rawMaterials/$(incoming().rawMaterialId));
+      allow update: if false;
+      allow delete: if isOrderManager() && isValidId(txId);
+    }
+
+    // A/C Stock & Party Account Vouchers (Purchase Bills, Payments, Expenses)
+    match /stockAccounts/{entryId} {
+      allow get: if isValidId(entryId) && isCompanyMember();
+      allow list: if isCompanyMember();
+      allow create: if isCompanyMember() &&
+        isValidId(entryId) &&
+        isValidStockAccountEntry(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isCompanyMember() &&
+        isValidId(entryId) &&
+        isValidStockAccountEntry(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().voucherNo == existing().voucherNo &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOrderManager() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'entryType', 'category', 'partyName', 'billNo', 'entryDate', 'entryTime',
+            'quantity', 'unit', 'rate', 'amount', 'paidAmount', 'paymentMode',
+            'paymentStatus', 'linkedMaterialName', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isOrderManager() && isValidId(entryId);
+    }
+  }
+}

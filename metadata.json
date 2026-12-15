@@ -1,0 +1,6 @@
+{
+  "name": "LamiTrack — Mica Laminate Stock & Barcode System",
+  "description": "Real-time mica laminate warehouse inventory management with barcode sheet printing (manufacturing date & load number), camera barcode scanning, issue orders, ready material staging, dispatch tracking, and AI stock advisor.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

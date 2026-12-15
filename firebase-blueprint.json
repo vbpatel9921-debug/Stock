@@ -1,0 +1,1312 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated warehouse operator profile with private contact details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["staff", "manager"]
+        },
+        "warehouseName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "StockItem": {
+      "title": "StockItem",
+      "description": "A mica laminate sheet production batch/load tracked with barcode, manufacturing date, and load number.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9\\-_]+$"
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "designName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "finish": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "thickness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 25
+        },
+        "sheetSize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "mfgDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Sheet manufacturing date (Sheet Banne Ki Date) in YYYY-MM-DD format."
+        },
+        "mfgTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Sheet manufacturing or entry time in HH:mm format."
+        },
+        "loadNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "description": "Press load / batch number printed on barcode stickers."
+        },
+        "rackLocation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "totalSheets": {
+          "type": "number"
+        },
+        "availableSheets": {
+          "type": "number"
+        },
+        "readySheets": {
+          "type": "number"
+        },
+        "dispatchedSheets": {
+          "type": "number"
+        },
+        "reorderLevel": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_stock", "low_stock", "out_of_stock"]
+        },
+        "grade": {
+          "type": "string",
+          "enum": ["A", "B_SUPER", "B", "C", "BABAL"],
+          "description": "Quality grade assigned during QC sorting (A Grade, B Super, B Grade, C Grade, Babal)."
+        },
+        "pressPlanId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "barcode",
+        "designCode",
+        "designName",
+        "finish",
+        "thickness",
+        "sheetSize",
+        "mfgDate",
+        "loadNo",
+        "rackLocation",
+        "totalSheets",
+        "availableSheets",
+        "readySheets",
+        "dispatchedSheets",
+        "reorderLevel",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IssueOrder": {
+      "title": "IssueOrder",
+      "description": "Customer or dealer laminate order issued to warehouse staff for picking, editing, and fulfillment.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNo": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "partyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "transportName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "orderDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "orderTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["normal", "urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "ready", "dispatched", "cancelled"]
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded array (1 to 15) of requested laminate design line items."
+        },
+        "totalRequestedSheets": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "orderNo",
+        "partyName",
+        "priority",
+        "status",
+        "items",
+        "totalRequestedSheets",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReadyBatch": {
+      "title": "ReadyBatch",
+      "description": "Ready Material (Redi Matriyal) staged and packed for dispatch with full Load No and Mfg Date traceability.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stockItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "designName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "finish": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "thickness": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "mfgDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "loadNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "bundleCount": {
+          "type": "number"
+        },
+        "stagingBay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "partyName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ready", "dispatched", "returned"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "stockItemId",
+        "barcode",
+        "designCode",
+        "designName",
+        "finish",
+        "thickness",
+        "mfgDate",
+        "loadNo",
+        "quantity",
+        "bundleCount",
+        "stagingBay",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DispatchRecord": {
+      "title": "DispatchRecord",
+      "description": "Immutable outbound dispatch / challan record for mica laminate sheets.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "challanNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "partyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "vehicleNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "driverName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "stockItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "readyBatchId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "issueOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "designName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "finish": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "thickness": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "mfgDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "loadNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["ready_material", "direct_stock"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "challanNo",
+        "partyName",
+        "stockItemId",
+        "barcode",
+        "designCode",
+        "designName",
+        "finish",
+        "thickness",
+        "mfgDate",
+        "loadNo",
+        "quantity",
+        "source",
+        "createdAt"
+      ]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable stock movement audit trail entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stockItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["stock_in", "marked_ready", "returned_to_stock", "dispatched", "adjustment"]
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "loadNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "mfgDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "referenceNo": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "stockItemId",
+        "type",
+        "barcode",
+        "designCode",
+        "loadNo",
+        "mfgDate",
+        "quantity",
+        "createdAt"
+      ]
+    },
+    "DesignMaster": {
+      "title": "DesignMaster",
+      "description": "Master catalog of mica laminate designs that automatically populate the Add Stock workflow.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "designName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "finish": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "thickness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 25
+        },
+        "sheetSize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "defaultRack": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "defaultReorderLevel": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "designCode",
+        "designName",
+        "finish",
+        "thickness",
+        "sheetSize",
+        "defaultReorderLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MasterSettings": {
+      "title": "MasterSettings",
+      "description": "User-managed master option lists for laminate thicknesses, finishes, sheet sizes, and categories.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "finishes": {
+          "type": "array",
+          "description": "Bounded array (1 to 60) of custom laminate finish names."
+        },
+        "thicknesses": {
+          "type": "array",
+          "description": "Bounded array (1 to 60) of custom laminate thicknesses."
+        },
+        "sheetSizes": {
+          "type": "array",
+          "description": "Bounded array (1 to 60) of custom sheet dimensions."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Bounded array (1 to 60) of custom laminate design categories."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "finishes",
+        "thicknesses",
+        "sheetSizes",
+        "categories",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PressPlan": {
+      "title": "PressPlan",
+      "description": "Press production planning load for printing 50x25mm stickers before sorting and recording A-Grade, B-Grade, and Reject QC sorting counts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "loadNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "pressMachine": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["Day", "Night"]
+        },
+        "mfgDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "pressTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "sortingTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "operatorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9\\-_]+$"
+        },
+        "designCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "designName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "finish": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "thickness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 25
+        },
+        "sheetSize": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "plannedSheets": {
+          "type": "number"
+        },
+        "stickersPrinted": {
+          "type": "number"
+        },
+        "gradeASheets": {
+          "type": "number"
+        },
+        "gradeBSuperSheets": {
+          "type": "number"
+        },
+        "gradeBSheets": {
+          "type": "number"
+        },
+        "gradeCSheets": {
+          "type": "number"
+        },
+        "gradeBabalSheets": {
+          "type": "number"
+        },
+        "rejectSheets": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["planned", "sticker_printed", "sorting", "sorted"]
+        },
+        "postedToStock": {
+          "type": "boolean"
+        },
+        "gradeAStockId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gradeBSuperStockId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gradeBStockId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gradeCStockId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "gradeBabalStockId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "rackLocationA": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rackLocationBSuper": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rackLocationB": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rackLocationC": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rackLocationBabal": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sorterName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "planNo",
+        "loadNo",
+        "pressMachine",
+        "shift",
+        "mfgDate",
+        "barcode",
+        "designCode",
+        "designName",
+        "finish",
+        "thickness",
+        "sheetSize",
+        "plannedSheets",
+        "stickersPrinted",
+        "gradeASheets",
+        "gradeBSheets",
+        "rejectSheets",
+        "status",
+        "postedToStock",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Authorized Somya Touch Laminate team member linked to a Firebase Auth Email/Password UID and department role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "dispatch", "sorting", "press"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "email",
+        "role",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RawMaterialItem": {
+      "title": "RawMaterialItem",
+      "description": "Mica laminate raw material stock item covering Design Paper Rolls, Kraft Paper Rolls, Chemicals/Resins, and Overlay/Accessories.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["design_roll", "kraft_roll", "chemical", "ac_room", "sada_khoda", "other_rm"]
+        },
+        "itemCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "rollOrBatchNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "supplierName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["kg", "mtr", "ltr", "roll", "drum", "bag", "sheet"]
+        },
+        "openingQty": { "type": "number" },
+        "inwardQty": { "type": "number" },
+        "usedQty": { "type": "number" },
+        "availableQty": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "ratePerUnit": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["in_stock", "low_stock", "out_of_stock"]
+        },
+        "receivedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "receivedTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "storageLocation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "designCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "gsm": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "widthMm": {
+          "type": "string",
+          "maxLength": 25
+        },
+        "shadeLot": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lengthMeters": { "type": "number" },
+        "chemicalType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "packaging": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "acPaperType": {
+          "type": "string",
+          "enum": ["treated_design", "treated_kraft", "treated_overlay", "balance_paper"]
+        },
+        "sheetSize": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "resinPercent": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "volatilePercent": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "expiryDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "roomTemp": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "category",
+        "itemCode",
+        "name",
+        "rollOrBatchNo",
+        "supplierName",
+        "unit",
+        "openingQty",
+        "inwardQty",
+        "usedQty",
+        "availableQty",
+        "reorderLevel",
+        "ratePerUnit",
+        "status",
+        "receivedDate",
+        "storageLocation",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RawMaterialTransaction": {
+      "title": "RawMaterialTransaction",
+      "description": "Immutable raw material inward and daily production usage (consumption) ledger entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rawMaterialId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["design_roll", "kraft_roll", "chemical", "ac_room", "sada_khoda", "other_rm"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["inward", "usage", "return", "adjustment"]
+        },
+        "itemCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "itemName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "rollOrBatchNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["kg", "mtr", "ltr", "roll", "drum", "bag", "sheet"]
+        },
+        "quantity": { "type": "number" },
+        "ratePerUnit": { "type": "number" },
+        "totalValue": { "type": "number" },
+        "txDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "txTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "pressPlanNo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "designCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["Day", "Night"]
+        },
+        "supplierOrOperator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "billOrSlipNo": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "rawMaterialId",
+        "category",
+        "type",
+        "itemCode",
+        "itemName",
+        "rollOrBatchNo",
+        "unit",
+        "quantity",
+        "ratePerUnit",
+        "totalValue",
+        "txDate",
+        "supplierOrOperator",
+        "createdAt"
+      ]
+    },
+    "StockAccountEntry": {
+      "title": "StockAccountEntry",
+      "description": "A/C Stock voucher for supplier raw material purchase bills, payments, expenses, and party ledger tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voucherNo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["purchase", "payment", "expense", "sale_bill", "opening_balance"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["design_roll", "kraft_roll", "chemical", "finished_sheets", "general"]
+        },
+        "partyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "billNo": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "entryDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "entryTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "quantity": { "type": "number" },
+        "unit": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "rate": { "type": "number" },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["cash", "bank_neft", "upi", "cheque", "credit"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "partial", "pending"]
+        },
+        "linkedMaterialName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 350
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "voucherNo",
+        "entryType",
+        "category",
+        "partyName",
+        "entryDate",
+        "amount",
+        "paidAmount",
+        "paymentMode",
+        "paymentStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private operator profile records isolated by userId."
+    },
+    "/stockItems/{itemId}": {
+      "schema": { "$ref": "#/entities/StockItem" },
+      "description": "Real-time mica laminate stock batches indexed by ownerId."
+    },
+    "/issueOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/IssueOrder" },
+      "description": "Customer/dealer laminate issue orders awaiting picking and dispatch."
+    },
+    "/readyBatches/{readyId}": {
+      "schema": { "$ref": "#/entities/ReadyBatch" },
+      "description": "Ready material (Redi Matriyal) staged in dispatch bays."
+    },
+    "/dispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/DispatchRecord" },
+      "description": "Immutable dispatch challans recording outbound deliveries."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable ledger of stock inflows, staging, and dispatches."
+    },
+    "/designMasters/{designId}": {
+      "schema": { "$ref": "#/entities/DesignMaster" },
+      "description": "Reusable laminate design master catalog for zero-typing Add Stock selection."
+    },
+    "/masterSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/MasterSettings" },
+      "description": "Custom master attribute lists (thicknesses, finishes, sizes, categories) per warehouse."
+    },
+    "/pressPlans/{planId}": {
+      "schema": { "$ref": "#/entities/PressPlan" },
+      "description": "Hot-press production plans, 50x25mm sticker tracking, and QC sorting A-Grade/B-Grade/Reject results."
+    },
+    "/teamMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Authorized Somya Touch company team members keyed by Firebase Auth UID."
+    },
+    "/rawMaterials/{itemId}": {
+      "schema": { "$ref": "#/entities/RawMaterialItem" },
+      "description": "Raw material inventory covering Design Paper Rolls, Kraft Paper Rolls, Chemicals, and Overlay/Accessories."
+    },
+    "/rmTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/RawMaterialTransaction" },
+      "description": "Immutable ledger of raw material stock inward receipts and daily production consumption (using)."
+    },
+    "/stockAccounts/{entryId}": {
+      "schema": { "$ref": "#/entities/StockAccountEntry" },
+      "description": "A/C Stock vouchers for supplier purchase bills, payments, expenses, and stock valuation accounts."
+    }
+  }
+}
