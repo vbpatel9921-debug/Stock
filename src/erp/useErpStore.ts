@@ -971,22 +971,35 @@ export function useErpStore() {
         let updated: DesignMasterItem | undefined;
         setState((prev) => ({
           ...prev,
-          designs: prev.designs.map((d) => {
-            if (d.id !== input.id) return d;
-            updated = {
-              ...d,
-              designCode: code,
-              designName: name,
-              folder: input.folder,
-              category: input.category,
-              allowedThicknesses: input.allowedThicknesses,
-              availableFinishes: input.availableFinishes,
-              tissueRequired: input.tissueRequired,
-              status: input.status,
-              standardRate: input.standardRate,
-            };
-            return updated;
-          }),
+          designs: prev.designs
+            .map((d) => {
+              if (d.id !== input.id) return d;
+              updated = {
+                ...d,
+                designCode: code,
+                designName: name,
+                folder: input.folder,
+                category: input.category,
+                allowedThicknesses: input.allowedThicknesses,
+                availableFinishes: input.availableFinishes,
+                tissueRequired: input.tissueRequired,
+                status: input.status,
+                standardRate: input.standardRate,
+              };
+              return updated;
+            })
+            .sort((a, b) => {
+              const c = a.designCode.localeCompare(b.designCode, undefined, {
+                numeric: true,
+                sensitivity: 'base',
+              });
+              return c !== 0
+                ? c
+                : a.designName.localeCompare(b.designName, undefined, {
+                    numeric: true,
+                    sensitivity: 'base',
+                  });
+            }),
         }));
         return { ok: true, message: `Updated design ${code} — ${name}.`, data: updated };
       }
@@ -1013,12 +1026,23 @@ export function useErpStore() {
         availableFinishes: input.availableFinishes,
         tissueRequired: input.tissueRequired,
         status: input.status,
-        standardRate: input.standardRate || 620,
+        standardRate: 0,
         createdAt: todayIso(),
       };
       setState((prev) => ({
         ...prev,
-        designs: [newDesign, ...prev.designs],
+        designs: [newDesign, ...prev.designs].sort((a, b) => {
+          const c = a.designCode.localeCompare(b.designCode, undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          });
+          return c !== 0
+            ? c
+            : a.designName.localeCompare(b.designName, undefined, {
+                numeric: true,
+                sensitivity: 'base',
+              });
+        }),
       }));
       return { ok: true, message: `Added design ${code} to ${input.folder}.`, data: newDesign };
     },
@@ -1106,7 +1130,18 @@ export function useErpStore() {
             createdAt: todayIso(),
           })),
         ],
-        designs: [...created, ...prev.designs],
+        designs: [...created, ...prev.designs].sort((a, b) => {
+          const c = a.designCode.localeCompare(b.designCode, undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          });
+          return c !== 0
+            ? c
+            : a.designName.localeCompare(b.designName, undefined, {
+                numeric: true,
+                sensitivity: 'base',
+              });
+        }),
       }));
 
       return {
@@ -1116,6 +1151,207 @@ export function useErpStore() {
       };
     },
     [state.folders]
+  );
+
+  const importDesignExcelRows = useCallback(
+    (
+      rows: {
+        designCode: string;
+        designName: string;
+        folder?: string;
+        category?: string;
+        allowedThicknesses?: string[];
+        availableFinishes?: string[];
+        tissueRequired?: boolean;
+        status?: 'Active' | 'Discontinued';
+      }[],
+      fallbackFolder: string
+    ): ActionResult<{ added: number; updated: number; foldersCreated: number }> => {
+      if (!rows || rows.length === 0) {
+        return { ok: false, error: 'Excel फाइल में कोई मान्य डिज़ाइन रो नहीं मिली (No valid rows found).' };
+      }
+
+      const activeMaster = normalizeMasterSettings(state.masterSettings);
+      const defaultFolder = fallbackFolder.trim() || state.folders[0]?.name || 'Senzo Fab';
+      const defaultCategory = activeMaster.categories[0] || 'Fabric';
+      const defaultThicknesses = [...activeMaster.thicknesses];
+      const defaultFinishes = activeMaster.finishes.slice(0, 2);
+
+      const newFolderNames: string[] = [];
+      const existingFolderMap = new Map<string, string>();
+      for (const f of state.folders) {
+        existingFolderMap.set(f.name.toLowerCase(), f.name);
+      }
+
+      const extraCategories = new Set<string>(activeMaster.categories);
+      const extraThicknesses = new Set<string>(activeMaster.thicknesses);
+      const extraFinishes = new Set<string>(activeMaster.finishes);
+      const extraKraftBom = { ...activeMaster.thicknessKraftBom };
+
+      const existingByCode = new Map<string, DesignMasterItem>();
+      for (const d of state.designs) {
+        existingByCode.set(d.designCode.trim().toUpperCase(), d);
+      }
+
+      const incomingByCode = new Map<string, DesignMasterItem>();
+      let added = 0;
+      let updated = 0;
+
+      for (const raw of rows) {
+        const code = String(raw.designCode || '').trim().toUpperCase();
+        const name = String(raw.designName || '').trim() || code;
+        if (!code) continue;
+
+        const rawFolder = String(raw.folder || '').trim() || defaultFolder;
+        let resolvedFolder = existingFolderMap.get(rawFolder.toLowerCase());
+        if (!resolvedFolder) {
+          resolvedFolder = rawFolder;
+          existingFolderMap.set(rawFolder.toLowerCase(), resolvedFolder);
+          newFolderNames.push(resolvedFolder);
+        }
+
+        const rawCat = String(raw.category || '').trim();
+        let resolvedCat = defaultCategory;
+        if (rawCat) {
+          const matchedCat = Array.from(extraCategories).find(
+            (c) => c.toLowerCase() === rawCat.toLowerCase()
+          );
+          if (matchedCat) {
+            resolvedCat = matchedCat;
+          } else {
+            resolvedCat = rawCat;
+            extraCategories.add(rawCat);
+          }
+        }
+
+        const parsedThicknesses = (raw.allowedThicknesses || [])
+          .map((t) => String(t).trim())
+          .filter(Boolean);
+        const resolvedThicknesses =
+          parsedThicknesses.length > 0 ? parsedThicknesses : [...defaultThicknesses];
+        for (const t of resolvedThicknesses) {
+          if (!extraThicknesses.has(t)) {
+            extraThicknesses.add(t);
+            if (extraKraftBom[t] === undefined) {
+              extraKraftBom[t] = BOM_KRAFT_PER_SHEET[t] ?? 4.5;
+            }
+          }
+        }
+
+        const parsedFinishes = (raw.availableFinishes || [])
+          .map((f) => String(f).trim())
+          .filter(Boolean);
+        const resolvedFinishes =
+          parsedFinishes.length > 0 ? parsedFinishes : [...defaultFinishes];
+        for (const f of resolvedFinishes) {
+          extraFinishes.add(f);
+        }
+
+        const prev = existingByCode.get(code);
+        const status: 'Active' | 'Discontinued' =
+          raw.status === 'Discontinued' ? 'Discontinued' : 'Active';
+        const tissueRequired =
+          typeof raw.tissueRequired === 'boolean'
+            ? raw.tissueRequired
+            : resolvedCat.toLowerCase() !== 'liner';
+
+        if (prev) {
+          if (!incomingByCode.has(code)) updated += 1;
+          incomingByCode.set(code, {
+            ...prev,
+            designName: name,
+            folder: resolvedFolder,
+            category: resolvedCat,
+            allowedThicknesses: resolvedThicknesses,
+            availableFinishes: resolvedFinishes,
+            tissueRequired,
+            status,
+            standardRate: 0,
+          });
+        } else {
+          if (!incomingByCode.has(code)) added += 1;
+          incomingByCode.set(code, {
+            id: makeId('des'),
+            designCode: code,
+            designName: name,
+            folder: resolvedFolder,
+            category: resolvedCat,
+            allowedThicknesses: resolvedThicknesses,
+            availableFinishes: resolvedFinishes,
+            tissueRequired,
+            status,
+            standardRate: 0,
+            createdAt: todayIso(),
+          });
+        }
+      }
+
+      if (incomingByCode.size === 0) {
+        return {
+          ok: false,
+          error: 'Excel में Design Code कॉलम खाली है। कम से कम 1 वैध डिज़ाइन कोड डालें।',
+        };
+      }
+
+      setState((prev) => {
+        const updatedExisting = prev.designs.map((d) => {
+          const replacement = incomingByCode.get(d.designCode.trim().toUpperCase());
+          return replacement ? replacement : d;
+        });
+        const existingCodesSet = new Set(
+          prev.designs.map((d) => d.designCode.trim().toUpperCase())
+        );
+        const brandNewDesigns = Array.from(incomingByCode.entries())
+          .filter(([code]) => !existingCodesSet.has(code))
+          .map(([, item]) => item);
+
+        const nextMaster: ErpMasterSettings = {
+          ...normalizeMasterSettings(prev.masterSettings),
+          categories: Array.from(extraCategories),
+          thicknesses: Array.from(extraThicknesses),
+          finishes: Array.from(extraFinishes),
+          thicknessKraftBom: extraKraftBom,
+        };
+
+        return {
+          ...prev,
+          masterSettings: nextMaster,
+          folders: [
+            ...prev.folders,
+            ...newFolderNames.map((name) => ({
+              id: makeId('fld'),
+              name,
+              description: `${name} catalog folder (Excel Import)`,
+              createdAt: todayIso(),
+            })),
+          ],
+          designs: [...brandNewDesigns, ...updatedExisting].sort((a, b) => {
+            const c = a.designCode.localeCompare(b.designCode, undefined, {
+              numeric: true,
+              sensitivity: 'base',
+            });
+            return c !== 0
+              ? c
+              : a.designName.localeCompare(b.designName, undefined, {
+                  numeric: true,
+                  sensitivity: 'base',
+                });
+          }),
+        };
+      });
+
+      const parts: string[] = [];
+      if (added > 0) parts.push(`${added} नए डिज़ाइन जुड़े`);
+      if (updated > 0) parts.push(`${updated} मौजूदा डिज़ाइन अपडेट हुए`);
+      if (newFolderNames.length > 0) parts.push(`${newFolderNames.length} नए फ़ोल्डर बने`);
+
+      return {
+        ok: true,
+        message: `Excel Import सफल: ${parts.join(', ')} (${added} added, ${updated} updated).`,
+        data: { added, updated, foldersCreated: newFolderNames.length },
+      };
+    },
+    [state.folders, state.designs, state.masterSettings]
   );
 
   // --- MODULE 3: RAW MATERIAL & STOCK INWARD (GRN) ---
@@ -3874,6 +4110,7 @@ export function useErpStore() {
     saveDesign,
     deleteDesign,
     bulkImportDesigns,
+    importDesignExcelRows,
     addRawMaterial,
     recordGrn,
     createPurchaseOrder,
